@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>Depthbound</title>
-<meta name="claude:search" content="Depthbound is a turn-based tactical roguelike for phones. A lone knight descends a pixel-art dungeon floor by floor against eight kinds of monsters; every enemy shows in red where it will strike next turn, so you dodge, leap, spin, throw spears and shield-bash foes into lava. Clear a floor to pick a picture-card upgrade; one death ends the run. Similar to Hoplite or Into the Breach.">
+<meta name="claude:search" content="Depthbound is a turn-based tactical roguelike for phones. A lone knight descends a pixel-art dungeon through five themed zones with bosses and sixteen kinds of monsters; every enemy shows in red where it will strike next turn, so you dodge, leap, spin, throw spears, hook, bomb and shield-bash foes into lava, pits and thorns. Clear every floor to pick a picture-card upgrade or relic; one death ends the run. Similar to Hoplite or Into the Breach.">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="theme-color" content="#14110f">
@@ -46,8 +46,8 @@ img.px{image-rendering:pixelated}img.px[src*="/assets/"]{image-rendering:auto}
 <main id="stage"><canvas id="cv"></canvas><div id="toast"></div></main>
 
 <style>
-#bar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;padding:8px 8px 10px;background:var(--panel);border-top:2px solid var(--line)}
-.ab{position:relative;background:#2a221d;border:2px solid var(--line);border-radius:10px;padding:5px 2px;min-height:64px;line-height:1.1;box-shadow:0 3px 0 #0d0a08;display:flex;flex-direction:column;align-items:center;gap:2px}
+#bar{display:flex;gap:6px;overflow-x:auto;padding:8px 8px 10px;scrollbar-width:none;background:var(--panel);border-top:2px solid var(--line)}
+.ab{flex:1 0 62px;max-width:96px;position:relative;background:#2a221d;border:2px solid var(--line);border-radius:10px;padding:5px 2px;min-height:64px;line-height:1.1;box-shadow:0 3px 0 #0d0a08;display:flex;flex-direction:column;align-items:center;gap:2px}
 .ab img{width:28px;height:28px}
 .ab b{font-size:13px}
 .ab span{font-size:11px;color:var(--dim)}
@@ -57,13 +57,7 @@ img.px{image-rendering:pixelated}img.px[src*="/assets/"]{image-rendering:auto}
 .ab.cool img{opacity:.35}
 .ab.lock{opacity:.35;border-style:dashed}
 </style>
-<nav id="bar">
-<button class="ab" id="bLeap"><img class="px" alt=""><b>Leap</b><span>ready</span></button>
-<button class="ab" id="bBash"><img class="px" alt=""><b>Bash</b><span>ready</span></button>
-<button class="ab" id="bSpin"><img class="px" alt=""><b>Spin</b><span>locked</span></button>
-<button class="ab" id="bThrow"><img class="px" alt=""><b>Throw</b><span>locked</span></button>
-<button class="ab" id="bWait"><img class="px" alt=""><b>Wait</b><span>skip</span></button>
-</nav>
+<nav id="bar"></nav>
 
 <style>
 #modal{position:fixed;inset:0;background:#000c;display:grid;place-items:center;z-index:9;padding:16px}
@@ -96,17 +90,24 @@ img.px{image-rendering:pixelated}img.px[src*="/assets/"]{image-rendering:auto}
 
 <script>
 {
-const VERSION='v3 · new art';
+const VERSION='v4 · zones and bosses';
 const $=id=>document.getElementById(id);
-const C=7,R=9,DIRS=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]],ORTH=[[0,-1],[1,0],[0,1],[-1,0]];
+const C=7,R=9,DIRS=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]],ORTH=[[0,-1],[1,0],[0,1],[-1,0]],DIAG=[[-1,-1],[1,-1],[-1,1],[1,1]];
 const rand=n=>Math.floor(Math.random()*n);
+const pickA=a=>a[rand(a.length)];
 const inB=(x,y)=>x>=0&&y>=0&&x<C&&y<R;
 const cheb=(a,b)=>Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y));
-let G=null,mode=null,busy=false;
+let G=null,mode=null,busy=false,uid=1;
+/* tiles: 0 floor, 1 wall, 2 lava, 3 thorns, 4 ice, 5 vent, 6 pit */
 const tile=(x,y)=>G.t[y*C+x];
+const WALK=t=>t===0||t===3||t===4||t===5;
+const DEADLY=t=>t===2||t===6;
 const enemyAt=(x,y)=>G.en.find(e=>!e.dead&&e.x===x&&e.y===y);
 const heroAt=(x,y)=>G.hero.x===x&&G.hero.y===y;
-const freeFor=(x,y)=>inB(x,y)&&tile(x,y)===0&&!enemyAt(x,y)&&!heroAt(x,y);
+const freeFor=(x,y)=>inB(x,y)&&WALK(tile(x,y))&&!enemyAt(x,y)&&!heroAt(x,y);
+const freeE=(e,x,y)=>inB(x,y)&&(e.t==='ghost'||WALK(tile(x,y)))&&!enemyAt(x,y)&&!heroAt(x,y);
+const cleared=()=>G.en.every(e=>e.dead);
+const ventsHot=()=>G.turn%2===1;
 
 /* ---------- Pixel art ---------- */
 const SPR={
@@ -118,7 +119,15 @@ mage:["....PP....","...PPPP...","..PPPPPP..","..PYPPYP..","..PPPPPP..",".PPPPPPP
 brute:["..OOOOOO..",".OOOOOOOO.",".OROOOORO.",".OOOOOOOO.",".OOTTTTOO.","OOOOOOOOOO","OOOAAAAOOO","OO.AAAA.OO","...OO.OO..","..OOO.OOO.."],
 spear:["...HHHH.W.","..HHHHHHW.","..HKKKKHW.","..HHHHHHN.","...SSSS.N.",".AARRRRAN.","AAARRRRAN.","S.ARRRRA.N","..LL..LL.N","..BB..BB.."],
 beetle:["..........","..K....K..","...K..K...","..OOOOOO..",".OYOOOOYO.","OOOOYYOOOO","OOOOYYOOOO",".OOOOOOOO.",".K.K..K.K.",".........."],
-slime:["....GG....","...GGGG...","..GGGGGG..",".GWKGGWKG.",".GGGGGGGG.","GGGGGGGGGG","GLGGGGGGLG","GGGGGGGGGG",".gggggggg.",".........."]};
+slime:["....GG....","...GGGG...","..GGGGGG..",".GWKGGWKG.",".GGGGGGGG.","GGGGGGGGGG","GLGGGGGGLG","GGGGGGGGGG",".gggggggg.",".........."],
+ghost:["...WWWW...","..WWWWWW..",".WWKWWKWW.",".WWKWWKWW.",".WWWWWWWW.",".WWWKKWWW.",".WWWWWWWW.",".WWWWWWWW.",".W.WW.WW.W",".........."],
+shaman:["..R.Y.R..N","...RYR...N","E.GGGG.E.Y","EGGRGGRGEN",".GGGGGGG.N","..GTTTG..N",".CCWCWCC.N","GCCCCCCCGN","..CC.CC...","..GG.GG..."],
+bomber:["E........E","EE.GGGG.EE",".EGGGGGGE.","..GRGGRG..","..GGGGGG.Y","...GTTG.KK","..CCCCCKKK",".GCCCCCKKK","..CC..CC..","..GG..GG.."],
+charger:["W........W","WW.NNNN.WW",".WNNNNNNW.","..NRNNRN..","..NNNNNN..","..NNPPNN..",".NNNNNNNN.","NNNAAAANNN","..NN..NN..","..KK..KK.."],
+turret:["....CC....","...CWCC...","...CCCC...","..CCWCCC..","..CCCCCC..","...CCCC...","..GGGGGG..",".GGGGGGGG.",".GgggggGG.","GGGGGGGGGG"],
+wraith:["...BBBB...","..BBBBBB..",".BBKWWKBB.",".BBKKKKBB.","..BBBBBB..",".BBBBBBBB.","BB.BBBB.BB","B..BBBB..B","...B.B.B..","..B.B.B..."],
+necro:["...KKKK...","..KKKKKK..","..KWWWWK..","..KWBWBK..","..KWWWWK..",".KKKKKKKK.","GKKKKKKKK.","G.KPKKPK..","G.KKKKKK..","..KKKKKK.."],
+imp:["R........R","RR......RR",".R.RRRR.R.","..RRYRYR..","..RRRRRR..","W.RRTTRR.W","WWRRRRRRWW","...RRRR...","...R..R...","..RR..RR.."]};
 const PAL={
 hero:{H:'#c7ced6',V:'#1a1a1a',A:'#8f9aa6',C:'#2f6fd1',Y:'#ffd04a',S:'#f0c39a',L:'#4a3a2a',B:'#2b1d12',W:'#e8eef2'},
 grunt:{E:'#3f7a22',G:'#6aad3a',R:'#ff3b2b',T:'#fff',C:'#7a4a22'},
@@ -128,8 +137,16 @@ mage:{P:'#6b2a96',Y:'#ff4dd2',O:'#ffb347'},
 brute:{O:'#7d8f5a',R:'#ff3b2b',T:'#fff',A:'#6b4a2a'},
 spear:{H:'#8a8f99',K:'#111',S:'#f0c39a',A:'#5a5f6a',R:'#b02a3c',N:'#8a5a2b',W:'#e8eef2',L:'#3a3a42',B:'#222'},
 beetle:{O:'#d9541e',Y:'#ffd04a',K:'#2a1a10'},
-slime:{G:'#5fd16a',g:'#2f8a3a',W:'#fff',K:'#111',L:'#b5f5bc'}};
-const IP={R:'#e0402b',r:'#8a1d12',W:'#ffffff',Y:'#ffd04a',O:'#ff8a2b',g:'#4a4038',G:'#8a8f99',L:'#c7ced6',B:'#4aa3ff',b:'#1d4f86',N:'#9a6a2b',n:'#5a3a1a',P:'#b07ae0'};
+slime:{G:'#5fd16a',g:'#2f8a3a',W:'#fff',K:'#111',L:'#b5f5bc'},
+ghost:{W:'#d8e6f0',K:'#22303a'},
+shaman:{R:'#e0402b',Y:'#ffd04a',E:'#3f7a22',G:'#6aad3a',T:'#fff',C:'#5a2a7a',W:'#ffd04a',N:'#8a5a2b'},
+bomber:{E:'#3f7a22',G:'#6aad3a',R:'#ff3b2b',T:'#fff',C:'#8a6a2a',K:'#222',Y:'#ffb347'},
+charger:{W:'#e8e0cf',N:'#7a4a2a',R:'#ff3b2b',P:'#c98a6a',A:'#4a3a2a',K:'#222'},
+turret:{C:'#6fe3ff',W:'#fff',G:'#6a6a7a',g:'#4a4a58'},
+wraith:{B:'#9fd8ff',K:'#1a2a4a',W:'#ffffff'},
+necro:{K:'#2a2a36',W:'#e6e0cf',B:'#111',P:'#7bd35a',G:'#7bd35a'},
+imp:{R:'#d8392b',Y:'#ffd04a',T:'#fff',W:'#6a1a1a'}};
+const IP={R:'#e0402b',r:'#8a1d12',W:'#ffffff',Y:'#ffd04a',O:'#ff8a2b',g:'#4a4038',G:'#8a8f99',L:'#c7ced6',B:'#4aa3ff',b:'#1d4f86',N:'#9a6a2b',n:'#5a3a1a',P:'#b07ae0',V:'#5fd16a',A:'#8f9aa6'};
 const ICON={
 heart:["..........",".RR...RR..","RRRR.RRRR.","RRWRRRRRR.","RRRRRRRRR.",".RRRRRRR..","..RRRRR...","...RRR....","....R.....",".........."],
 potion:["....nn....","....LL....","....LL....","...LLLL...","..LRRRRL..",".LRRWRRRL.",".LRRRRRRL.",".LRRRRRRL.","..LRRRRL..","...LLLL..."],
@@ -143,55 +160,106 @@ drop:["....R.....","....R.....","...RRR....","...RRR....","..RRRRR...","..RRWRR.
 spin:["...LLLL...","..L....W..",".L......W.","L...YY...W","L..YWWY..L","W..YWWY..L","W...YY...L",".W......L.","..W....L..","...LLLL..."],
 throw:["........WL",".......WW.","......NW..",".....N....","....N.....","...N......","..N.......",".N........","N.........",".........."],
 leap:["....BB....","...BBBB...","..BBBBBB..",".BBBBBBBB.","....BB....","....BB....","....BB....","..........","..W....W..",".WW....WW."],
-wait:["NNNNNNNN",".YYYYYY.","..YYYY..","...YY...","...YY...","..Y..Y..",".YYYYYY.","NNNNNNNN"]};
-const cache=new Map();
-function mk(map,pal,white){const w=Math.max(...map.map(r=>r.length)),h=map.length,c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');map.forEach((r,j)=>{[...r].forEach((ch,i)=>{const col=pal[ch];if(col){x.fillStyle=white?'#fff':col;x.fillRect(i,j,1,1)}})});return c}
-const ASSETS={};
-function spr(k,white){if(ASSETS[k])return ASSETS[k];const key=k+(white?'w':'');if(!cache.has(key))cache.set(key,mk(SPR[k],PAL[k],white));return cache.get(key)}
-function bigURL(canvas,scale){const c=document.createElement('canvas');c.width=canvas.width*scale;c.height=canvas.height*scale;const x=c.getContext('2d');x.imageSmoothingEnabled=false;x.drawImage(canvas,0,0,c.width,c.height);return c.toDataURL()}
-function dimg(i,...a){const c=ctx;c.imageSmoothingEnabled=!(i instanceof HTMLCanvasElement);c.imageSmoothingQuality='high';c.drawImage(i,...a)}
-function fimg(i,on,...a){if(on&&!(i instanceof HTMLCanvasElement)){ctx.filter='brightness(2.6)';dimg(i,...a);ctx.filter='none'}else dimg(i,...a)}
+wait:["NNNNNNNN",".YYYYYY.","..YYYY..","...YY...","...YY...","..Y..Y..",".YYYYYY.","NNNNNNNN"],
+guard:["..BBBBBB..",".B......B.","B..LLLL..B","B.LbbbbL.B","B.LbYYbL.B","B.LbYYbL.B","B..LbbL..B",".B..LL..B.","..BBBBBB..",".........."],
+hook:["....GG....","...G..G...","...G..G...","......G...",".....G....","....G.....","G..G......","GGG.......",".GG.......",".........."],
+bomb:["......Y.O.",".....N.Y..","....N.....","..gggg....",".gggggg...","ggWggggg..","gggggggg..","gggggggg..",".gggggg...","..gggg...."],
+bolt:[".....YY...","....YY....","...YY.....","..YYYYY...",".....YY...","....YY....","...YY.....","..Y.......","..........",".........."],
+clover:["..VV..VV..",".VVVVVVVV.",".VVVVVVVV.","..VVVVVV..","VVVV..VVVV","VVVVNNVVVV",".VVVNNVVV.","..VV.N.VV.",".....N....","....N....."],
+feather:["........OY",".......OYY","......OYYO",".....OYYO.","....OYYO..","...OYYO...","..OYYO....","..YYO.....",".N........","N........."],
+axe:["..LLL.....",".LLLLL....","LLLLLN....","LLLLNN....",".LL..N....",".....N....","......N...","......N...",".......N..",".......N.."],
+thorn:["G...G...G.",".GAAAAAAG.","GAAAAAAAAG",".AAYAAYAA.","GAAAAAAAAG",".AAAAAAAA.","GAAAAAAAAG",".AAAAAAAA.","G.AA..AA.G",".........."],
+star:["....Y.....","....Y.....","...YYY....","YYYYWYYYY.",".YYYYYYY..","..YYYYY...","..YY.YY...",".YY...YY..",".Y.....Y..",".........."]};
+const cache=new Map(),ASSETS={};
+function mk(map,pal){const w=Math.max(...map.map(r=>r.length)),h=map.length,c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');map.forEach((r,j)=>{[...r].forEach((ch,i)=>{const col=pal[ch];if(col){x.fillStyle=col;x.fillRect(i,j,1,1)}})});return c}
+function spr(k){if(ASSETS[k])return ASSETS[k];if(!cache.has(k))cache.set(k,mk(SPR[k],PAL[k]));return cache.get(k)}
+function tinted(k,col){const key=k+'|'+col;if(cache.has(key))return cache.get(key);const base=spr(k),w=base.naturalWidth||base.width,h=base.naturalHeight||base.height,c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(base,0,0);x.globalCompositeOperation='source-atop';x.fillStyle=col;x.fillRect(0,0,w,h);c._smooth=!(base instanceof HTMLCanvasElement)||base._smooth;cache.set(key,c);return c}
+function bigURL(canvas,scale){const c=document.createElement('canvas');c.width=(canvas.naturalWidth||canvas.width)*scale;c.height=(canvas.naturalHeight||canvas.height)*scale;const x=c.getContext('2d');x.imageSmoothingEnabled=!!canvas._smooth;x.drawImage(canvas,0,0,c.width,c.height);return c.toDataURL()}
 const ICONURL={};for(const k in ICON)ICONURL[k]=bigURL(mk(ICON[k],IP),6);
 const SPRURL={};for(const k in SPR)SPRURL[k]=bigURL(spr(k),6);
-/* Optional art: drop PNGs into assets/ and they replace the built-in pixel art */
+let SPLASH='',helpOpen=false;
+function refreshHelp(){if(helpOpen&&!$('modal').hidden)showHelp()}
 function tryAsset(path,ok){const i=new Image();i.onload=()=>ok(i);i.onerror=()=>{};i.src=path}
-for(const k of Object.keys(SPR))tryAsset('assets/'+k+'.png',i=>{ASSETS[k]=i;SPRURL[k]=i.src;refreshHelp()});
-for(const k of ['floor','wall','lava','stairs'])tryAsset('assets/'+k+'.png',i=>{ASSETS[k]=i});
-let SPLASH='';tryAsset('assets/splash.png',i=>{SPLASH=i.src;refreshHelp()});
-let helpOpen=false;function refreshHelp(){if(helpOpen&&!$('modal').hidden)showHelp()}
-for(const k of Object.keys(ICON))tryAsset('assets/icons/'+k+'.png',i=>{ICONURL[k]=i.src;setBarIcons();refreshHelp()});
+for(const k of Object.keys(SPR))tryAsset('assets/'+k+'.png',i=>{ASSETS[k]=i;SPRURL[k]=i.src;cache.clear();refreshHelp()});
+for(const k of ['floor','wall','lava','stairs','thorns','ice','vent','pit'])tryAsset('assets/'+k+'.png',i=>{ASSETS[k]=i});
+for(const k of ['king','spore','wyrm','titan','lich'])tryAsset('assets/boss_'+k+'.png',i=>{ASSETS['boss_'+k]=i});
+tryAsset('assets/splash.png',i=>{SPLASH=i.src;refreshHelp()});
+for(const k of Object.keys(ICON))tryAsset('assets/icons/'+k+'.png',i=>{ICONURL[k]=i.src;renderBar();refreshHelp()});
 
-/* ---------- Foes ---------- */
+/* ---------- Monsters ---------- */
+const sq=(cx,cy)=>{const o=[];for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const x=cx+i,y=cy+j;if(x>=0&&y>=0&&x<5&&y<5)o.push([x,y])}return o};
 const ED={
-grunt:{n:'Goblin',hp:1,rest:0,d:'Hits the tile you stand on when it is next to you.',pat:{e:[2,3],h:[2,2],red:[[2,2]]}},
-archer:{n:'Skeleton archer',hp:1,rest:1,d:'Shoots a straight or diagonal line from 2 to 6 tiles away, then reloads.',pat:{e:[0,2],h:[3,2],red:[[1,2],[2,2],[3,2],[4,2]]}},
-bat:{n:'Cave bat',hp:1,rest:0,d:'Fast! Flies 2 tiles a turn, then bites like a goblin.',pat:{e:[0,4],h:[3,1],path:[[1,3],[2,2]],red:[[3,1]]}},
-mage:{n:'Cultist',hp:1,rest:1,d:'Calls fire in a + shape around you from 2 to 4 tiles away. Step diagonally to escape.',pat:{e:[0,0],h:[3,3],red:[[3,3],[2,3],[4,3],[3,2],[3,4]]}},
-brute:{n:'Ogre',hp:3,rest:1,d:'3 HP. Slow. Smashes all 8 tiles around itself, then rests a turn.',pat:{e:[2,2],h:[3,2],red:[[1,1],[2,1],[3,1],[1,2],[3,2],[1,3],[2,3],[3,3]]}},
-spear:{n:'Spear knight',hp:2,rest:1,d:'2 HP. Stabs 2 tiles straight ahead (no diagonals). Stay off its lines.',pat:{e:[2,4],h:[2,2],red:[[2,3],[2,2]]}},
-beetle:{n:'Fire beetle',hp:1,rest:0,d:'Crawls next to you and explodes, burning all 9 tiles around it. Hurts monsters too!',pat:{e:[2,2],h:[3,3],red:[[1,1],[2,1],[3,1],[1,2],[2,2],[3,2],[1,3],[2,3],[3,3]]}},
-slime:{n:'Slime',hp:2,rest:0,d:'2 HP. Hits like a goblin. When a big slime dies it splits into two small ones.',pat:{e:[2,2],h:[2,1],red:[[2,1]],split:true}}};
-const INTRO={2:'archer',3:'bat',4:'mage',5:'brute',6:'spear',7:'beetle',8:'slime'};
+grunt:{n:'Goblin',hp:1,rest:0,d:'Hits the square you stand on when it is next to you.',pat:{e:[2,3],h:[2,2],red:[[2,2]]}},
+archer:{n:'Skeleton archer',hp:1,rest:1,d:'Shoots a straight or diagonal line from 2 to 6 squares away, then reloads.',pat:{e:[0,2],h:[3,2],red:[[1,2],[2,2],[3,2],[4,2]]}},
+bat:{n:'Cave bat',hp:1,rest:0,d:'Fast! Flies 2 squares a turn, then bites like a goblin.',pat:{e:[0,4],h:[3,1],path:[[1,3],[2,2]],red:[[3,1]]}},
+ghost:{n:'Ghost',hp:1,rest:0,d:'Floats through walls, lava and pits, then hits like a goblin.',pat:{e:[1,1],h:[3,3],walls:[[2,2]],path:[[2,2]],red:[[3,3]]}},
+slime:{n:'Slime',hp:2,rest:0,d:'2 HP. Hits like a goblin. A big slime splits into two small ones when it dies.',pat:{e:[2,2],h:[2,1],red:[[2,1]],split:true}},
+mage:{n:'Cultist',hp:1,rest:1,d:'Calls fire in a + shape around you from 2 to 4 squares away. Step diagonally to escape.',pat:{e:[0,0],h:[3,3],red:[[3,3],[2,3],[4,3],[3,2],[3,4]]}},
+shaman:{n:'Goblin shaman',hp:1,rest:0,d:'Never attacks. Heals hurt monsters near it. Take it out first!',pat:{e:[0,3],h:[4,0],green:[[2,2]],ally:[2,2],red:[]}},
+bomber:{n:'Goblin bomber',hp:1,rest:1,d:'Throws a bomb that blasts the 3x3 area around you from 2 to 4 squares away.',pat:{e:[0,0],h:[3,3],red:sq(3,3)}},
+spear:{n:'Spear knight',hp:2,rest:1,d:'2 HP. Stabs 2 squares straight ahead (no diagonals). Stay off its lines.',pat:{e:[2,4],h:[2,2],red:[[2,3],[2,2]]}},
+beetle:{n:'Fire beetle',hp:1,rest:0,d:'Crawls next to you and explodes, burning all 9 squares around it. Hurts monsters too!',pat:{e:[2,2],h:[3,3],red:sq(2,2)}},
+brute:{n:'Ogre',hp:3,rest:1,d:'3 HP. Slow. Smashes all 8 squares around itself, then rests a turn.',pat:{e:[2,2],h:[3,2],red:sq(2,2).filter(p=>!(p[0]===2&&p[1]===2))}},
+wraith:{n:'Frost wraith',hp:1,rest:1,d:'Strikes 2 squares along every diagonal around itself.',pat:{e:[2,2],h:[0,0],red:[[1,1],[0,0],[3,1],[4,0],[1,3],[0,4],[3,3],[4,4]]}},
+charger:{n:'Minotaur',hp:2,rest:1,d:'2 HP. When lined up with you it charges straight through, hitting everything. Dizzy if it hits a wall.',pat:{e:[0,2],h:[3,2],red:[[1,2],[2,2],[3,2],[4,2]]}},
+turret:{n:'Crystal eye',hp:2,rest:1,d:'2 HP. Never moves. Shoots 3 squares in + lines, then X lines, taking turns.',pat:{e:[2,2],h:[2,0],red:[[2,1],[2,0],[1,2],[0,2],[3,2],[4,2],[2,3],[2,4]]}},
+imp:{n:'Fire imp',hp:1,rest:0,d:'Bites like a goblin, then teleports away.',pat:{e:[2,3],h:[2,2],red:[[2,2]],path:[[4,0]]}},
+necro:{n:'Necromancer',hp:2,rest:0,d:'2 HP. Keeps away and raises goblins every few turns. Hunt it down!',pat:{e:[3,1],h:[0,4],summon:[[2,1],[4,2]],red:[]}}};
+const BOSSES={
+king:{n:'Goblin King',base:'grunt',tint:'rgba(255,200,40,.45)',hp:7,pat:['ring','summon:grunt','bombHero'],d:'Smashes everything around him, calls goblin guards, and throws bombs at you.'},
+spore:{n:'Spore Mother',base:'slime',tint:'rgba(200,60,220,.45)',hp:9,pat:['plusHero','summon:slime','ring'],d:'Rains spores in a + on you and spawns slimes.'},
+wyrm:{n:'Frost Wyrm',base:'wraith',tint:'rgba(70,140,255,.5)',hp:10,pat:['cross','xlines','ring'],d:'Breathes ice down every straight line, then every diagonal.'},
+titan:{n:'Forge Titan',base:'brute',tint:'rgba(255,80,20,.5)',hp:12,pat:['ring','bombHero','cross'],d:'Giant fists, fire bombs and lines of flame.'},
+lich:{n:'Lich King',base:'necro',tint:'rgba(140,255,120,.35)',hp:12,pat:['summon:archer','xlines','plusHero','cross'],d:'Raises skeleton archers and blasts dark magic lines.'}};
+const BIOMES=[
+{n:'The Crypt',tint:null,haz:'lava',pool:['grunt','archer','bat','ghost','slime'],boss:'king'},
+{n:'Fungal Caves',tint:'rgba(70,150,60,.17)',haz:'thorns',pool:['grunt','slime','mage','shaman','bomber','spear','beetle'],boss:'spore'},
+{n:'Frozen Depths',tint:'rgba(80,150,235,.18)',haz:'ice',pool:['wraith','brute','archer','charger','turret','bat','spear'],boss:'wyrm'},
+{n:'Infernal Forge',tint:'rgba(235,80,30,.17)',haz:'vent',pool:['imp','beetle','brute','bomber','turret','spear','mage'],boss:'titan'},
+{n:'The Abyss',tint:'rgba(120,50,180,.2)',haz:'pit',pool:['necro','ghost','wraith','charger','imp','shaman','turret','archer'],boss:'lich'}];
+const HAZ={lava:{t:2,n:'Lava',d:"You can't walk on it, but a monster bashed into it is gone for good."},thorns:{t:3,n:'Thorns',d:'Hurts anyone who steps on them, you too! Bash monsters into them.'},ice:{t:4,n:'Ice',d:'You slide until you hit something. Bashed monsters slide too!'},vent:{t:5,n:'Fire vents',d:'Glow red, then burst every other turn, burning whoever stands on them.'},pit:{t:6,n:'Bottomless pits',d:'Bash monsters in and they fall forever. Ghosts float over.'}};
+const biomeOf=f=>BIOMES[Math.floor((f-1)/5)%5];
+const tierOf=f=>Math.floor((f-1)/25);
+const isBossFloor=f=>f%5===0;
 
 /* ---------- Upgrades ---------- */
 const UPS=[
-{id:'heart',ic:'heart',b:'+1',n:'Iron heart',d:'One more heart, and heal 1.',max:3,a:()=>{G.hero.max++;G.hero.hp=Math.min(G.hero.max,G.hero.hp+1)}},
-{id:'heal',ic:'potion',b:'FULL',n:'Second wind',d:'Heal all your hearts.',max:99,ok:()=>G.hero.hp<G.hero.max,a:()=>{G.hero.hp=G.hero.max}},
+{id:'heart',ic:'heart',b:'+1',n:'Iron heart',d:'One more heart, and heal 1.',max:4,a:()=>{G.hero.max++;G.hero.hp=Math.min(G.hero.max,G.hero.hp+1)}},
+{id:'heal',ic:'potion',b:'FULL',n:'Second wind',d:'Heal all your hearts.',max:9999,ok:()=>G.hero.hp<G.hero.max,a:()=>{G.hero.hp=G.hero.max}},
 {id:'blade',ic:'sword',b:'+1',n:'Sharp blade',d:'Your sword hits 1 harder.',max:2,a:()=>{G.up.dmg++}},
 {id:'boots',ic:'boot',b:'-1',n:'Light boots',d:'Leap is ready 1 turn sooner.',max:2,a:()=>{G.up.leapCd--}},
-{id:'long',ic:'wing',b:'3',n:'Long leap',d:'Leap up to 3 tiles away.',max:1,a:()=>{G.up.leapR=3}},
+{id:'long',ic:'wing',b:'3',n:'Long leap',d:'Leap up to 3 squares away.',max:1,a:()=>{G.up.leapR=3}},
+{id:'quake',ic:'quake',b:'+1',n:'Quake landing',d:'Leap hurts every monster next to where you land.',max:1,a:()=>{G.up.quake=1}},
 {id:'drill',ic:'shield',b:'-1',n:'Shield drills',d:'Bash is ready 1 turn sooner.',max:2,a:()=>{G.up.bashCd--}},
 {id:'spike',ic:'spike',b:'+1',n:'Spiked shield',d:'Bash always deals 1 damage.',max:1,a:()=>{G.up.bashDmg=1}},
-{id:'quake',ic:'quake',b:'+1',n:'Quake landing',d:'Leap hurts every foe next to where you land.',max:1,a:()=>{G.up.quake=1}},
-{id:'vamp',ic:'drop',b:'+1',n:'Bloodthirst',d:'Every 5 kills heals 1 heart.',max:1,a:()=>{G.up.vamp=1}},
-{id:'spin',ic:'spin',b:'NEW',n:'Spin attack',d:'New power: hit every foe around you.',max:1,minF:2,a:()=>{G.ab.spin=1}},
-{id:'throw',ic:'throw',b:'NEW',n:'Spear throw',d:'New power: hit a foe far away in a straight line.',max:1,minF:3,a:()=>{G.ab.throw=1}},
+{id:'spin',ic:'spin',b:'NEW',n:'Spin attack',d:'New power: hit every monster around you.',max:1,minF:2,a:()=>{G.ab.spin=1}},
 {id:'spinfast',ic:'spin',b:'-1',n:'Dizzy dance',d:'Spin is ready 1 turn sooner.',max:2,need:'spin',a:()=>{G.up.spinCd--}},
-{id:'throwhard',ic:'throw',b:'+1',n:'Heavy spear',d:'Spear throw hits 1 harder.',max:2,need:'throw',a:()=>{G.up.throwDmg++}}];
-const UPDEF={dmg:1,leapCd:4,leapR:2,bashCd:3,bashDmg:0,quake:0,vamp:0,spinCd:5,throwCd:4,throwDmg:1};
+{id:'spinhard',ic:'spin',b:'+1',n:'Whirling blades',d:'Spin hits 1 harder.',max:1,need:'spin',a:()=>{G.up.spinDmg++}},
+{id:'throw',ic:'throw',b:'NEW',n:'Spear throw',d:'New power: hit a far monster in a straight line.',max:1,minF:3,a:()=>{G.ab.throw=1}},
+{id:'throwhard',ic:'throw',b:'+1',n:'Heavy spear',d:'Spear throw hits 1 harder.',max:2,need:'throw',a:()=>{G.up.throwDmg++}},
+{id:'pierce',ic:'throw',b:'ALL',n:'Piercing spear',d:'Your spear hits every monster in its line.',max:1,need:'throw',a:()=>{G.up.pierce=1}},
+{id:'guard',ic:'guard',b:'NEW',n:'Guard',d:'New power: block every hit for one turn.',max:1,minF:4,a:()=>{G.ab.guard=1}},
+{id:'bulwark',ic:'guard',b:'-2',n:'Bulwark',d:'Guard is ready 2 turns sooner.',max:1,need:'guard',a:()=>{G.up.guardCd-=2}},
+{id:'riposte',ic:'sword',b:'+1',n:'Riposte',d:'Monsters that hit your Guard take 1 damage.',max:1,need:'guard',a:()=>{G.up.riposte=1}},
+{id:'hook',ic:'hook',b:'NEW',n:'Chain hook',d:'New power: yank a far monster right next to you.',max:1,minF:6,a:()=>{G.ab.hook=1}},
+{id:'hookfast',ic:'hook',b:'-1',n:'Quick chain',d:'Hook is ready 1 turn sooner.',max:1,need:'hook',a:()=>{G.up.hookCd--}},
+{id:'barbed',ic:'hook',b:'+1',n:'Barbed hook',d:'Hook also deals 1 damage.',max:1,need:'hook',a:()=>{G.up.hookDmg=1}},
+{id:'bomb',ic:'bomb',b:'NEW',n:'Fire bomb',d:'New power: blast a 3x3 area up to 3 squares away.',max:1,minF:8,a:()=>{G.ab.bomb=1}},
+{id:'bombfast',ic:'bomb',b:'-2',n:'Short fuse',d:'Bomb is ready 2 turns sooner.',max:1,need:'bomb',a:()=>{G.up.bombCd-=2}},
+{id:'bigboom',ic:'bomb',b:'+1',n:'Big boom',d:'Bomb hits 1 harder.',max:1,need:'bomb',a:()=>{G.up.bombDmg++}},
+{id:'vamp',ic:'drop',b:'+1',n:'Bloodthirst',d:'Every 5 kills heals 1 heart.',max:1,r:1,a:()=>{G.up.vamp=1}},
+{id:'thornmail',ic:'thorn',b:'+1',n:'Thorn mail',d:'Monsters that hurt you take 1 damage back.',max:1,r:1,a:()=>{G.up.thorn=1}},
+{id:'clover',ic:'clover',b:'25%',n:'Lucky clover',d:'1 in 4 hits miss you.',max:1,r:1,a:()=>{G.up.clover=1}},
+{id:'feather',ic:'feather',b:'x1',n:'Phoenix feather',d:'If you fall, come back once with 2 hearts.',max:3,r:1,ok:()=>!G.up.phoenix,a:()=>{G.up.phoenix=1}},
+{id:'bolt',ic:'bolt',b:'+1',n:'Chain spark',d:'Sword hits also zap another monster next to you.',max:1,r:1,a:()=>{G.up.bolt=1}},
+{id:'axe',ic:'axe',b:'+1',n:'Executioner',d:'Sword hits 1 harder on hurt monsters.',max:1,r:1,a:()=>{G.up.axe=1}}];
+const GLORY={id:'glory',ic:'star',b:'+150',n:'Glory',d:'Bonus points for the leaderboard.',max:9999,a:()=>{G.score+=150}};
+const UPDEF={dmg:1,leapCd:4,leapR:2,quake:0,bashCd:3,bashDmg:0,spinCd:5,spinDmg:1,throwCd:4,throwDmg:1,pierce:0,guardCd:6,riposte:0,hookCd:4,hookDmg:0,bombCd:6,bombDmg:1,vamp:0,thorn:0,clover:0,phoenix:0,bolt:0,axe:0};
+const ABIL=[{k:'leap',n:'Leap',ic:'leap'},{k:'bash',n:'Bash',ic:'shield'},{k:'spin',n:'Spin',ic:'spin'},{k:'throw',n:'Throw',ic:'throw'},{k:'guard',n:'Guard',ic:'guard'},{k:'hook',n:'Hook',ic:'hook'},{k:'bomb',n:'Bomb',ic:'bomb'},{k:'wait',n:'Wait',ic:'wait'}];
+const BASEAB={leap:1,bash:1,wait:1};
 
 /* ---------- Storage ---------- */
-const RK='depthbound-run',MK='depthbound-meta';
+const RK='depthbound-run-v4',MK='depthbound-meta';
 let M={bestFloor:0,bestScore:0,runs:0};
 try{const m=JSON.parse(localStorage.getItem(MK));if(m)Object.assign(M,m)}catch(e){}
 function saveMeta(){try{localStorage.setItem(MK,JSON.stringify(M))}catch(e){}}
@@ -201,7 +269,7 @@ function save(){try{localStorage.setItem(RK,JSON.stringify(G))}catch(e){}}
 let ac=null;
 function audioInit(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(ac&&ac.state==='suspended')ac.resume().catch(()=>{})}
 function tone(f,d,type,v,f2){if(!ac)return;try{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime;o.type=type||'square';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+d);g.gain.setValueAtTime(v||.05,t);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+d)}catch(e){}}
-const sfx={step:()=>tone(180,.05,'square',.02,140),slash:()=>tone(520,.09,'sawtooth',.04,120),kill:()=>tone(300,.15,'square',.05,80),hurt:()=>tone(140,.3,'sawtooth',.07,50),leap:()=>tone(300,.2,'triangle',.06,900),bash:()=>tone(110,.15,'square',.07,60),boom:()=>tone(90,.4,'sawtooth',.08,30),spin:()=>tone(700,.25,'triangle',.06,200),throw:()=>tone(900,.15,'triangle',.05,300),stairs:()=>[392,523,659].forEach((f,i)=>setTimeout(()=>tone(f,.14,'square',.05),i*90)),up:()=>[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.16,'square',.05),i*90))};
+const sfx={step:()=>tone(180,.05,'square',.02,140),slash:()=>tone(520,.09,'sawtooth',.04,120),kill:()=>tone(300,.15,'square',.05,80),hurt:()=>tone(140,.3,'sawtooth',.07,50),leap:()=>tone(300,.2,'triangle',.06,900),bash:()=>tone(110,.15,'square',.07,60),boom:()=>tone(90,.4,'sawtooth',.08,30),spin:()=>tone(700,.25,'triangle',.06,200),throw:()=>tone(900,.15,'triangle',.05,300),guard:()=>tone(600,.2,'sine',.06,900),block:()=>tone(1200,.08,'square',.04,800),heal:()=>tone(660,.15,'sine',.05,990),stairs:()=>[392,523,659].forEach((f,i)=>setTimeout(()=>tone(f,.14,'square',.05),i*90)),up:()=>[523,659,784,1047].forEach((f,i)=>setTimeout(()=>tone(f,.16,'square',.05),i*90)),boss:()=>[196,185,175,147].forEach((f,i)=>setTimeout(()=>tone(f,.3,'sawtooth',.05),i*180))};
 
 /* ---------- Effects ---------- */
 let fx=[],txt=[],hurtT=0,shake=0,banner=null,time=0,proj=null;
@@ -210,202 +278,337 @@ function ftext(x,y,s,col){txt.push({x,y,s,col,t:0})}
 let toastT=null;
 function toast(s,ms){const t=$('toast');t.textContent=s;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),ms||2800)}
 
-/* ---------- Floors ---------- */
-function newRun(){G={f:0,hero:{x:3,y:8,hp:3,max:3},up:{...UPDEF},ab:{},cd:{leap:0,bash:0,spin:0,throw:0},kills:0,score:0,turn:0,vk:0,seen:{},taken:{},over:false,t:[],en:[],stairs:{x:3,y:0}};M.runs++;saveMeta();newFloor(1)}
-function reach(a,b){const seen=new Set([a.y*C+a.x]),q=[a];while(q.length){const p=q.shift();if(p.x===b.x&&p.y===b.y)return true;for(const [dx,dy] of DIRS){const x=p.x+dx,y=p.y+dy,k=y*C+x;if(inB(x,y)&&!seen.has(k)&&tile(x,y)===0){seen.add(k);q.push({x,y})}}}return false}
-function pickType(f,i,brutes){if(i===0&&INTRO[f])return INTRO[f];
-const w=[['grunt',4],['archer',f>=2?3:0],['bat',f>=3?2.5:0],['mage',f>=4?2:0],['brute',f>=5&&brutes<2?1.3:0],['spear',f>=6?2:0],['beetle',f>=7?1.5:0],['slime',f>=8?2:0]];let s=w.reduce((a,b)=>a+b[1],0),r=Math.random()*s;for(const [k,v] of w){if((r-=v)<0)return k}return 'grunt'}
-function mkEnemy(t,x,y,small){const hp=small?1:ED[t].hp;return {t,x,y,rx:x,ry:y,hp,max:hp,tel:null,stun:false,rest:0,slow:false,fl:0,small:!!small}}
-function gen(f){G.t=new Array(C*R).fill(0);G.en=[];G.stairs={x:rand(C),y:0};G.hero.x=rand(C);G.hero.y=R-1;
-const spot=()=>{for(let k=0;k<50;k++){const x=rand(C),y=1+rand(R-2);if(tile(x,y)===0)return {x,y}}return null};
-const nW=3+rand(4);for(let i=0;i<nW;i++){const p=spot();if(p)G.t[p.y*C+p.x]=1}
-const nL=f>=3?Math.min(1+Math.floor(f/3),5):0;for(let i=0;i<nL;i++){const p=spot();if(p&&cheb(p,G.hero)>1)G.t[p.y*C+p.x]=2}
-if(!reach(G.hero,G.stairs))return false;
-const n=Math.min(2+Math.floor(f*.6),9);let brutes=0;
-for(let i=0;i<n;i++){let ok=false;for(let k=0;k<60&&!ok;k++){const x=rand(C),y=rand(6);if(!freeFor(x,y)||(x===G.stairs.x&&y===G.stairs.y)||cheb({x,y},G.hero)<3)continue;const t=pickType(f,i,brutes);if(t==='brute')brutes++;G.en.push(mkEnemy(t,x,y));ok=true}}
+/* ---------- Floor generation ---------- */
+function newRun(){G={f:0,hero:{x:3,y:8,hp:3,max:3},up:{...UPDEF},ab:{},cd:{leap:0,bash:0,spin:0,throw:0,guard:0,hook:0,bomb:0},kills:0,score:0,turn:0,vk:0,seen:{},zones:{},taken:{},over:false,t:[],en:[],stairs:{x:3,y:0},guard:false};M.runs++;saveMeta();newFloor(1)}
+function reachSet(from){const seen=new Set([from.y*C+from.x]),q=[from];while(q.length){const p=q.shift();for(const [dx,dy] of DIRS){const x=p.x+dx,y=p.y+dy,k=y*C+x;if(inB(x,y)&&!seen.has(k)&&WALK(tile(x,y))){seen.add(k);q.push({x,y})}}}return seen}
+function setT(x,y,v){if(inB(x,y)&&!(x===G.stairs.x&&y===G.stairs.y)&&!heroAt(x,y)&&cheb({x,y},G.hero)>1)G.t[y*C+x]=v}
+function blob(v,n){let x=1+rand(C-2),y=2+rand(R-4);for(let i=0;i<n*3&&n>0;i++){if(tile(x,y)===0){setT(x,y,v);if(tile(x,y)===v)n--}const [dx,dy]=ORTH[rand(4)];x=Math.min(C-1,Math.max(0,x+dx));y=Math.min(R-2,Math.max(1,y+dy))}}
+function layout(kind){
+ if(kind==='scatter'){const n=3+rand(4);for(let i=0;i<n;i++)setT(rand(C),1+rand(R-2),1)}
+ else if(kind==='pillars'){for(const x of [1,3,5])for(const y of [2,4,6])if(Math.random()<.7)setT(x,y,1)}
+ else if(kind==='halls'){for(const y of [3,6]){const g1=rand(C);let g2=rand(C);if(g2===g1)g2=(g1+3)%C;for(let x=0;x<C;x++)if(x!==g1&&x!==g2&&Math.random()<.85)setT(x,y,1)}}
+ else if(kind==='cross'){for(let x=1;x<C-1;x++)if(x!==3&&Math.random()<.8)setT(x,4,1);for(const y of [2,6])if(Math.random()<.6)setT(3,y,1)}
+ else if(kind==='arena'){for(const [x,y] of [[1,2],[5,2],[1,6],[5,6]])setT(x,y,1)}}
+function hazards(bi,f,boss){const h=bi.haz,s=boss?.6:1;
+ if(h==='lava'){if(f>=3)blob(2,Math.round((2+Math.min(4,f/2))*s))}
+ else if(h==='thorns'){for(let i=0;i<Math.round((4+rand(3))*s);i++)setT(rand(C),1+rand(R-2),3)}
+ else if(h==='ice'){blob(4,Math.round((5+rand(3))*s));blob(4,Math.round((4+rand(3))*s))}
+ else if(h==='vent'){for(let i=0;i<Math.round((3+rand(3))*s);i++)setT(rand(C),1+rand(R-2),5);blob(2,Math.round(2*s))}
+ else if(h==='pit'){blob(6,Math.round((3+rand(3))*s));for(let i=0;i<3;i++)setT(rand(C),1+rand(R-2),3)}}
+function mkEnemy(t,x,y,o){o=o||{};const hp=(o.small?1:ED[t]?ED[t].hp:1)+(o.elite?1+tierOf(G.f):0);return {id:uid++,t,x,y,rx:x,ry:y,hp,max:hp,tel:null,stun:false,rest:0,slow:false,fl:0,small:!!o.small,elite:!!o.elite,cd:2,mode:0,pi:0,sum:o.sum||0}}
+function capOk(t,list){const c=list.filter(e=>e.t===t).length;return !((t==='brute'||t==='turret'||t==='shaman'||t==='charger')&&c>=2||t==='necro'&&c>=1)}
+function gen(f){const bi=biomeOf(f),boss=isBossFloor(f),tier=tierOf(f);
+G.t=new Array(C*R).fill(0);G.en=[];G.stairs={x:rand(C),y:0};G.hero.x=rand(C);G.hero.y=R-1;
+layout(boss?'arena':pickA(['scatter','pillars','halls','cross','scatter']));hazards(bi,f,boss);
+const reach=reachSet(G.hero);if(!reach.has(G.stairs.y*C+G.stairs.x))return false;
+const spots=[...reach].map(k=>({x:k%C,y:Math.floor(k/C)})).filter(p=>p.y<=5&&cheb(p,G.hero)>=3&&!(p.x===G.stairs.x&&p.y===G.stairs.y)&&tile(p.x,p.y)!==3&&tile(p.x,p.y)!==5);
+if(spots.length<4)return false;
+const take=()=>{for(let k=0;k<30;k++){const p=pickA(spots);if(!enemyAt(p.x,p.y))return p}return null};
+const pool=bi.pool;
+if(boss){const p=spots.filter(p=>p.y<=3).sort((a,b)=>Math.abs(a.x-3)-Math.abs(b.x-3))[0]||take();const b=mkEnemy('boss',p.x,p.y);b.b=bi.boss;b.hp=b.max=BOSSES[bi.boss].hp+tier*6;b.rest=1;G.en.push(b);
+ const known=pool.filter(t=>G.seen[t]);for(let i=0;i<2;i++){const q=take();if(q)G.en.push(mkEnemy(pickA(known.length?known:['grunt']),q.x,q.y))}}
+else{const n=Math.min(2+Math.floor(f*.45)+tier,9);const unseen=pool.filter(t=>!G.seen[t]);
+ const known=pool.filter(t=>G.seen[t]);const eliteP=Math.min(.6,Math.max(0,(f-6)*.03)+tier*.2);
+ for(let i=0;i<n;i++){const p=take();if(!p)break;let t;
+  if(i===0&&f>1&&unseen.length)t=unseen[0];
+  else{const opts=(known.length?known:['grunt']).filter(t=>capOk(t,G.en));t=f===1?'grunt':pickA(opts.length?opts:['grunt'])}
+  G.en.push(mkEnemy(t,p.x,p.y,{elite:Math.random()<eliteP&&t!=='shaman'}))}}
 return G.en.length>0}
-function newFloor(f){G.f=f;for(let i=0;i<300;i++)if(gen(f))break;for(const k in G.cd)G.cd[k]=0;G.hero.rx=G.hero.x;G.hero.ry=G.hero.y;mode=null;fx=[];txt=[];proj=null;
-banner={s:'Floor '+f,t:0};
-const fresh=[...new Set(G.en.map(e=>e.t))].filter(t=>!G.seen[t]);
-fresh.forEach(k=>G.seen[k]=1);
+function newFloor(f){G.f=f;for(let i=0;i<400;i++)if(gen(f))break;for(const k in G.cd)G.cd[k]=0;G.guard=false;G.hero.rx=G.hero.x;G.hero.ry=G.hero.y;mode=null;fx=[];txt=[];proj=null;
+const bi=biomeOf(f);banner={s:'Floor '+f,sub:isBossFloor(f)?'Boss: '+BOSSES[bi.boss].n:bi.n+(tierOf(f)?' · Depth '+(tierOf(f)+1):''),t:0};
+const fresh=[...new Set(G.en.filter(e=>e.t!=='boss').map(e=>e.t))].filter(t=>!G.seen[t]);fresh.forEach(k=>G.seen[k]=1);
 if(f>M.bestFloor){M.bestFloor=f;saveMeta()}
-save();hud();
-if(fresh.length&&fresh[0]!=='grunt')setTimeout(()=>showFoe(fresh[0],true),500)}
+save();hud();renderBar();
+const q=[];const zk=Math.floor((f-1)/5)%5;if(!G.zones[zk]&&bi.haz&&!(bi.haz==='lava'&&f<3)){G.zones[zk]=1;q.push(()=>showZone(bi))}
+if(isBossFloor(f)){q.push(()=>showBoss(bi.boss));sfx.boss()}
+fresh.filter(t=>t!=='grunt').forEach(t=>q.push(()=>showFoe(t,true)));
+save();runQueue(q)}
+let mq=[];function runQueue(q){mq=q;nextQ()}
+function nextQ(){const f=mq.shift();if(f)setTimeout(f,450)}
 
 /* ---------- Damage ---------- */
-function hurtHero(){G.hero.hp--;hurtT=.45;shake=.25;ftext(G.hero.x,G.hero.y,'-1','#ff3b2b');sfx.hurt();if(G.hero.hp<=0)G.over=true}
-function hurtEnemy(o,d){if(o.dead)return;o.hp-=d;o.fl=.15;ftext(o.x,o.y,'-'+d,'#ffffff');
-if(o.hp<=0){o.dead=true;o.tel=null;G.kills++;G.score+=10;sfx.kill();for(let i=0;i<6;i++)flash(o.x,o.y,'#ffe9a8',.25);
- if(o.t==='slime'&&!o.small){let n=0;for(const [dx,dy] of DIRS){if(n>=2)break;const x=o.x+dx,y=o.y+dy;if(freeFor(x,y)){const s=mkEnemy('slime',x,y,true);s.rx=o.x;s.ry=o.y;s.stun=true;G.en.push(s);n++}}if(n)ftext(o.x,o.y,'split!','#5fd16a')}
+function hurtHero(src){if(G.over)return;
+if(G.guard){ftext(G.hero.x,G.hero.y,'Blocked','#9fd0ff');sfx.block();if(G.up.riposte&&src&&!src.dead)hurtEnemy(src,1);return}
+if(G.up.clover&&Math.random()<.25){ftext(G.hero.x,G.hero.y,'Miss!','#7bd35a');return}
+G.hero.hp--;hurtT=.45;shake=.25;ftext(G.hero.x,G.hero.y,'-1','#ff3b2b');sfx.hurt();
+if(G.up.thorn&&src&&!src.dead)hurtEnemy(src,1);
+if(G.hero.hp<=0){if(G.up.phoenix){G.up.phoenix=0;G.hero.hp=2;ftext(G.hero.x,G.hero.y,'Reborn!','#ffb347');for(const [dx,dy] of DIRS)flash(G.hero.x+dx,G.hero.y+dy,'#ffb347',.6);sfx.up();toast('The phoenix feather saved you!')}else G.over=true}}
+function hurtEnemy(o,d){if(o.dead||d<=0)return;o.hp-=d;o.fl=.15;ftext(o.x,o.y,'-'+d,'#ffffff');
+if(o.hp<=0){o.dead=true;o.tel=null;G.kills++;G.score+=o.t==='boss'?150:o.elite?15:10;sfx.kill();for(let i=0;i<6;i++)flash(o.x,o.y,'#ffe9a8',.25);
+ if(o.t==='boss'){toast(BOSSES[o.b].n+' defeated!',3500);shake=.4;for(const e of G.en)if(!e.dead&&e.sum===o.id){e.dead=true;flash(e.x,e.y,'#b07ae0')}}
+ if(o.t==='necro')for(const e of G.en)if(!e.dead&&e.sum===o.id){e.dead=true;flash(e.x,e.y,'#7bd35a');ftext(e.x,e.y,'poof','#7bd35a')}
+ if(o.t==='slime'&&!o.small){let n=0;for(const [dx,dy] of DIRS){if(n>=2)break;const x=o.x+dx,y=o.y+dy;if(freeFor(x,y)){const s=mkEnemy('slime',x,y,{small:true});s.rx=o.x;s.ry=o.y;s.stun=true;G.en.push(s);n++}}if(n)ftext(o.x,o.y,'split!','#5fd16a')}
  if(G.up.vamp){G.vk++;if(G.vk>=5){G.vk=0;if(G.hero.hp<G.hero.max){G.hero.hp++;ftext(G.hero.x,G.hero.y,'+1','#7bd35a')}}}
- if(G.en.every(e=>e.dead)){toast('Floor cleared! Take the stairs to claim an upgrade.');tone(784,.2,'square',.05)}}}
+ if(cleared()){toast('Floor cleared! The stairs are open.');tone(784,.2,'square',.05)}}}
 
-/* ---------- Enemy AI ---------- */
-function lineFrom(e,h){const dx=h.x-e.x,dy=h.y-e.y;if(!(dx===0||dy===0||Math.abs(dx)===Math.abs(dy)))return null;const d=Math.max(Math.abs(dx),Math.abs(dy));if(d<2||d>6)return null;const sx=Math.sign(dx),sy=Math.sign(dy),out=[];for(let i=1;i<=6;i++){const x=e.x+sx*i,y=e.y+sy*i;if(!inB(x,y)||tile(x,y)===1)break;out.push({x,y})}return out.length>=d?out:null}
-function spearLine(e,h){const dx=h.x-e.x,dy=h.y-e.y;if(dx!==0&&dy!==0)return null;const d=Math.abs(dx)+Math.abs(dy);if(d<1||d>2)return null;const sx=Math.sign(dx),sy=Math.sign(dy),out=[];for(let i=1;i<=2;i++){const x=e.x+sx*i,y=e.y+sy*i;if(!inB(x,y)||tile(x,y)===1)break;out.push({x,y})}return out.length>=d?out:null}
+/* ---------- Monster AI ---------- */
+function rayTiles(x0,y0,dx,dy,max,stopDeadly){const out=[];for(let i=1;i<=max;i++){const x=x0+dx*i,y=y0+dy*i;if(!inB(x,y)||tile(x,y)===1||(stopDeadly&&DEADLY(tile(x,y))))break;out.push({x,y})}return out}
+function lineFrom(e,h){const dx=h.x-e.x,dy=h.y-e.y;if(!(dx===0||dy===0||Math.abs(dx)===Math.abs(dy)))return null;const d=Math.max(Math.abs(dx),Math.abs(dy));if(d<2||d>6)return null;const out=rayTiles(e.x,e.y,Math.sign(dx),Math.sign(dy),6);return out.length>=d?out:null}
+function spearLine(e,h){const dx=h.x-e.x,dy=h.y-e.y;if(dx!==0&&dy!==0)return null;const d=Math.abs(dx)+Math.abs(dy);if(d<1||d>2)return null;const out=rayTiles(e.x,e.y,Math.sign(dx),Math.sign(dy),2);return out.length>=d?out:null}
+function chargeLine(e,h){const dx=h.x-e.x,dy=h.y-e.y;if(dx!==0&&dy!==0)return null;const d=Math.abs(dx)+Math.abs(dy);if(d<2)return null;const out=rayTiles(e.x,e.y,Math.sign(dx),Math.sign(dy),9,true);return out.length>=d?out:null}
+function wraithTiles(e){let o=[];for(const [dx,dy] of DIAG)o=o.concat(rayTiles(e.x,e.y,dx,dy,2));return o}
+function turretTiles(e){let o=[];for(const [dx,dy] of (e.mode?DIAG:ORTH))o=o.concat(rayTiles(e.x,e.y,dx,dy,3));return o}
 const ring=(e,self)=>DIRS.concat(self?[[0,0]]:[]).map(([dx,dy])=>({x:e.x+dx,y:e.y+dy})).filter(p=>inB(p.x,p.y)&&tile(p.x,p.y)!==1);
+const around=(c,self)=>ring(c,self);
+const plusAt=h=>[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>({x:h.x+dx,y:h.y+dy})).filter(p=>inB(p.x,p.y)&&tile(p.x,p.y)!==1);
+const onTiles=(t,h)=>t&&t.some(p=>p.x===h.x&&p.y===h.y);
 function tryTel(e){const h=G.hero,d=cheb(e,h);let t=null;
-if((e.t==='grunt'||e.t==='bat'||e.t==='slime')&&d===1)t=[{x:h.x,y:h.y}];
-else if(e.t==='brute'&&d===1)t=ring(e,false);
-else if(e.t==='beetle'&&d===1)t=ring(e,true);
-else if(e.t==='archer')t=lineFrom(e,h);
-else if(e.t==='spear')t=spearLine(e,h);
-else if(e.t==='mage'&&d>=2&&d<=4)t=[[0,0],[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dy])=>({x:h.x+dx,y:h.y+dy})).filter(p=>inB(p.x,p.y)&&tile(p.x,p.y)!==1);
+switch(e.t){
+ case 'grunt':case 'bat':case 'slime':case 'ghost':case 'imp':if(d===1)t=[{x:h.x,y:h.y}];break;
+ case 'brute':if(d===1)t=ring(e,false);break;
+ case 'beetle':if(d===1)t=ring(e,true);break;
+ case 'archer':t=lineFrom(e,h);break;
+ case 'spear':t=spearLine(e,h);break;
+ case 'charger':t=chargeLine(e,h);if(t)e.cdir=[Math.sign(h.x-e.x),Math.sign(h.y-e.y)];break;
+ case 'mage':if(d>=2&&d<=4)t=plusAt(h);break;
+ case 'bomber':if(d>=2&&d<=4)t=around(h,true);break;
+ case 'wraith':{const w=wraithTiles(e);if(onTiles(w,h))t=w;break}
+ case 'turret':if(d<=4){const w=turretTiles(e);if(w.length)t=w}break;}
 if(t&&t.length){e.tel=t;return true}return false}
-function distMap(){const d=new Array(C*R).fill(1e9),q=[G.hero];d[G.hero.y*C+G.hero.x]=0;while(q.length){const p=q.shift(),pd=d[p.y*C+p.x];for(const [dx,dy] of DIRS){const x=p.x+dx,y=p.y+dy;if(!inB(x,y)||tile(x,y)!==0)continue;const k=y*C+x;if(d[k]>pd+1){d[k]=pd+1;q.push({x,y})}}}return d}
-function scoreTile(e,c,dm){const h=G.hero,d=cheb(c,h),dd=dm[c.y*C+c.x]<1e9?dm[c.y*C+c.x]:d+20;
-if(e.t==='archer')return (lineFrom(c,h)?0:20)+Math.abs(d-4)+(d<=1?6:0);
-if(e.t==='mage')return (d>=2&&d<=4?0:20)+Math.abs(d-3);
-if(e.t==='spear')return (spearLine(c,h)?0:10)+dd*.5;
+function distMap(){const d=new Array(C*R).fill(1e9),q=[G.hero];d[G.hero.y*C+G.hero.x]=0;while(q.length){const p=q.shift(),pd=d[p.y*C+p.x];for(const [dx,dy] of DIRS){const x=p.x+dx,y=p.y+dy;if(!inB(x,y)||!WALK(tile(x,y)))continue;const k=y*C+x;if(d[k]>pd+1){d[k]=pd+1;q.push({x,y})}}}return d}
+function scoreTile(e,c,dm){const h=G.hero,d=cheb(c,h),dd=e.t==='ghost'?d:(dm[c.y*C+c.x]<1e9?dm[c.y*C+c.x]:d+20);
+switch(e.t){
+ case 'archer':return (lineFrom(c,h)?0:20)+Math.abs(d-4)+(d<=1?6:0);
+ case 'mage':case 'bomber':return (d>=2&&d<=4?0:20)+Math.abs(d-3);
+ case 'spear':return (spearLine(c,h)?0:10)+dd*.5;
+ case 'charger':return (chargeLine(c,h)?0:10)+dd*.3;
+ case 'wraith':return (onTiles(wraithTiles(c),h)?0:10)+dd*.4;
+ case 'shaman':case 'necro':return Math.abs(d-3)*2+(d<=1?8:0);}
 return dd}
-function moveE(e,dm,danger){const cands=[{x:e.x,y:e.y}];for(const [dx,dy] of DIRS){const x=e.x+dx,y=e.y+dy;if(freeFor(x,y))cands.push({x,y})}
-let best=cands[0],bs=1e9;for(const c of cands){let s=scoreTile(e,c,dm)+(danger.has(c.y*C+c.x)?3:0)+Math.random()*.01;if(s<bs){bs=s;best=c}}e.x=best.x;e.y=best.y}
+function moveE(e,dm,danger){if(e.t==='turret')return;const cands=[{x:e.x,y:e.y}];for(const [dx,dy] of DIRS){const x=e.x+dx,y=e.y+dy;if(freeE(e,x,y))cands.push({x,y})}
+let best=cands[0],bs=1e9;for(const c of cands){const tt=tile(c.x,c.y);let s=scoreTile(e,c,dm)+(danger.has(c.y*C+c.x)?3:0)+(tt===3&&e.t!=='ghost'?4:0)+(tt===5&&G.turn%2===0?4:0)+Math.random()*.01;if(s<bs){bs=s;best=c}}e.x=best.x;e.y=best.y}
+function summon(owner,type,n){let made=0;for(const [dx,dy] of DIRS.slice().sort(()=>Math.random()-.5)){if(made>=n||G.en.filter(e=>!e.dead).length>=11)break;const x=owner.x+dx,y=owner.y+dy;if(freeFor(x,y)&&tile(x,y)!==3){const s=mkEnemy(type,x,y,{sum:owner.id});s.stun=true;s.rx=owner.x;s.ry=owner.y;G.en.push(s);flash(x,y,'#b07ae0',.5);made++}}if(made){ftext(owner.x,owner.y,'summon!','#b07ae0');if(!G.seen[type]){G.seen[type]=1}}return made>0}
+function bossTiles(e,p){const h=G.hero;
+if(p==='ring')return cheb(e,h)===1?ring(e,false):null;
+if(p==='cross'){let o=[];for(const [dx,dy] of ORTH)o=o.concat(rayTiles(e.x,e.y,dx,dy,9));return o}
+if(p==='xlines'){let o=[];for(const [dx,dy] of DIAG)o=o.concat(rayTiles(e.x,e.y,dx,dy,9));return o}
+if(p==='plusHero')return plusAt(h);
+if(p==='bombHero')return around(h,true);return null}
+function bossAct(e,dm){const B=BOSSES[e.b];
+for(let k=0;k<B.pat.length;k++){const p=B.pat[e.pi%B.pat.length];e.pi++;
+ if(p.startsWith('summon')){if(summon(e,p.split(':')[1],2)){e.rest=1;return}continue}
+ const t=bossTiles(e,p);if(t&&t.length){e.tel=t;return}}
+e.slow=!e.slow;if(!e.slow)moveE(e,dm,new Set())}
+function resolveTel(e){const kind=e.t,boom=kind==='beetle';if(boom||kind==='bomber'||kind==='boss'){sfx.boom();shake=.25}
+const col=boom||kind==='bomber'?'#ff8a2b':kind==='wraith'||(kind==='boss'&&e.b==='wyrm')?'#9fd8ff':'#ff3b2b';
+for(const p of e.tel){flash(p.x,p.y,col);if(heroAt(p.x,p.y))hurtHero(e);const o=enemyAt(p.x,p.y);if(o&&o!==e)hurtEnemy(o,1)}
+const path=e.tel;e.tel=null;e.rest=kind==='boss'?1:ED[kind].rest;
+if(e.dead)return;
+if(boom){e.dead=true;ftext(e.x,e.y,'BOOM','#ff8a2b');return}
+if(kind==='charger'){let last=null;for(const p of path)if(freeE(e,p.x,p.y))last=p;if(last){e.x=last.x;e.y=last.y}const end=path[path.length-1],d=e.cdir||[0,0],bx=end.x+d[0],by=end.y+d[1];if(!inB(bx,by)||tile(bx,by)===1){e.rest=2;ftext(e.x,e.y,'dizzy','#ffd04a')}}
+if(kind==='imp'){const opts=[];for(let y=0;y<R;y++)for(let x=0;x<C;x++){const d=cheb({x,y},G.hero);if(d>=2&&d<=3&&freeFor(x,y)&&tile(x,y)===0)opts.push({x,y})}if(opts.length){const p=pickA(opts);flash(e.x,e.y,'#ff8a2b');e.x=p.x;e.y=p.y;e.rx=p.x;e.ry=p.y;flash(p.x,p.y,'#ff8a2b')}}
+if(kind==='turret')e.mode^=1}
+function supportAct(e){if(e.t==='shaman'){const hurt=G.en.filter(o=>!o.dead&&o!==e&&o.hp<o.max&&cheb(o,e)<=3);if(hurt.length){const o=pickA(hurt);o.hp++;flash(o.x,o.y,'#7bd35a',.5);ftext(o.x,o.y,'+1','#7bd35a');sfx.heal();e.rest=1;return true}}
+if(e.t==='necro'){e.cd--;const mine=G.en.filter(o=>!o.dead&&o.sum===e.id).length;if(e.cd<=0&&mine<2){if(summon(e,'grunt',1)){e.cd=4;return true}}}
+return false}
 function enemyPhase(){G.turn++;const dm=distMap();
-for(let i=0;i<G.en.length;i++){const e=G.en[i];if(e.dead)continue;
+for(let i=0;i<G.en.length;i++){const e=G.en[i];if(e.dead||G.over)continue;
  if(e.stun){e.stun=false;e.tel=null;continue}
- if(e.tel){const boom=e.t==='beetle';if(boom){sfx.boom();shake=.3}
-  for(const p of e.tel){flash(p.x,p.y,boom?'#ff8a2b':'#ff3b2b');if(heroAt(p.x,p.y))hurtHero();const o=enemyAt(p.x,p.y);if(o&&o!==e)hurtEnemy(o,1)}
-  e.tel=null;e.rest=ED[e.t].rest;if(boom){e.dead=true;ftext(e.x,e.y,'BOOM','#ff8a2b')}continue}
- if(e.rest>0){e.rest--;continue}
+ if(e.tel){resolveTel(e);continue}
+ if(e.rest>0){e.rest--;if(e.t==='boss'){e.slow=!e.slow;if(!e.slow)moveE(e,dm,new Set())}continue}
+ if(e.t==='boss'){bossAct(e,dm);continue}
+ if(supportAct(e))continue;
  if(tryTel(e))continue;
+ if(e.t==='turret')continue;
  if(e.t==='brute'){e.slow=!e.slow;if(e.slow)continue}
  const danger=new Set();for(const o of G.en)if(o!==e&&!o.dead&&o.tel)for(const p of o.tel)danger.add(p.y*C+p.x);
  moveE(e,dm,danger);if(tryTel(e))continue;
  if(e.t==='bat'){moveE(e,dm,danger);tryTel(e)}}
-G.en=G.en.filter(e=>!e.dead)}
+if(G.turn%2===0)for(let y=0;y<R;y++)for(let x=0;x<C;x++)if(tile(x,y)===5){flash(x,y,'#ff8a2b',.5);if(heroAt(x,y))hurtHero(null);const o=enemyAt(x,y);if(o)hurtEnemy(o,1)}
+G.en=G.en.filter(e=>!e.dead);G.guard=false}
 
 /* ---------- Player ---------- */
 function act(fn){if(busy||G.over)return;busy=true;setTimeout(()=>busy=false,150);
 for(const k in G.cd)G.cd[k]=Math.max(0,G.cd[k]-1);
-const r=fn();mode=null;
-G.en=G.en.filter(e=>!e.dead);
-if(r==='descend'){descend();return}
+fn();mode=null;G.en=G.en.filter(e=>!e.dead);
+if(onStairs()&&cleared()&&!G.over){descend();return}
 enemyPhase();
-if(G.hero.hp<=0){G.over=true;setTimeout(gameOver,500)}else save();hud()}
+if(G.hero.hp<=0||G.over){G.over=true;setTimeout(gameOver,500)}else save();hud()}
 function onStairs(){return G.hero.x===G.stairs.x&&G.hero.y===G.stairs.y}
-function descend(){G.score+=50;sfx.stairs();const cleared=G.en.length===0;if(cleared){G.score+=25;offerUpgrades()}else{newFloor(G.f+1)}hud()}
-function leapTargets(){const out=[],r=G.up.leapR;for(let y=0;y<R;y++)for(let x=0;x<C;x++){const d=cheb({x,y},G.hero);if(d>=1&&d<=r&&freeFor(x,y))out.push({x,y})}return out}
-function throwTargets(){const out=[];for(const [dx,dy] of DIRS){for(let i=1;i<=5;i++){const x=G.hero.x+dx*i,y=G.hero.y+dy*i;if(!inB(x,y)||tile(x,y)===1)break;const e=enemyAt(x,y);if(e){out.push(e);break}}}return out}
+function descend(){G.score+=50;sfx.stairs();offerUpgrades();hud()}
+function stepHero(x,y,dx,dy){G.hero.x=x;G.hero.y=y;let t=tile(x,y);
+while(t===4){const nx=G.hero.x+dx,ny=G.hero.y+dy;if(!inB(nx,ny)||!WALK(tile(nx,ny))||enemyAt(nx,ny))break;G.hero.x=nx;G.hero.y=ny;t=tile(nx,ny);flash(nx,ny,'#dff4ff',.25)}
+if(t===3){hurtHero(null);ftext(G.hero.x,G.hero.y,'ouch','#7bd35a')}
+if(onStairs()&&!cleared())toast('The stairs are sealed. Defeat every monster first!')}
+const leapOk=(x,y)=>freeFor(x,y)&&tile(x,y)!==3;
+function leapTargets(){const out=[],r=G.up.leapR;for(let y=0;y<R;y++)for(let x=0;x<C;x++){const d=cheb({x,y},G.hero);if(d>=1&&d<=r&&leapOk(x,y))out.push({x,y})}return out}
+function lineTargets(max,minD){const out=[];for(const [dx,dy] of DIRS){for(let i=1;i<=max;i++){const x=G.hero.x+dx*i,y=G.hero.y+dy*i;if(!inB(x,y)||tile(x,y)===1)break;const e=enemyAt(x,y);if(e){if(i>=minD)out.push(e);break}}}return out}
+const throwTargets=()=>lineTargets(5,1),hookTargets=()=>lineTargets(4,2);
+function bombTargets(){const out=[];for(let y=0;y<R;y++)for(let x=0;x<C;x++){const d=cheb({x,y},G.hero);if(d>=1&&d<=3&&tile(x,y)!==1)out.push({x,y})}return out}
 function doLeap(x,y){sfx.leap();G.hero.x=x;G.hero.y=y;G.cd.leap=G.up.leapCd;
 for(let i=0;i<8;i++)flash(x,y,'#4aa3ff',.3);
-for(const [dx,dy] of DIRS){const e=enemyAt(x+dx,y+dy);if(e){e.tel=null;e.stun=true;if(G.up.quake)hurtEnemy(e,1)}}
-return onStairs()?'descend':null}
-function doBash(e){sfx.bash();G.cd.bash=G.up.bashCd;shake=.15;const dx=Math.sign(e.x-G.hero.x),dy=Math.sign(e.y-G.hero.y),nx=e.x+dx,ny=e.y+dy;
-e.tel=null;e.stun=true;flash(e.x,e.y,'#4aa3ff');
-if(G.up.bashDmg)hurtEnemy(e,1);
-if(e.dead)return;
-if(!inB(nx,ny)||tile(nx,ny)===1){hurtEnemy(e,1)}
-else{const o=enemyAt(nx,ny);if(o){hurtEnemy(e,1);hurtEnemy(o,1)}
- else if(!heroAt(nx,ny)){e.x=nx;e.y=ny;if(tile(nx,ny)===2){ftext(nx,ny,'Burned!','#ff8a2b');e.hp=1;hurtEnemy(e,1)}}}}
-function doSpin(){sfx.spin();G.cd.spin=G.up.spinCd;shake=.12;for(const [dx,dy] of DIRS){const x=G.hero.x+dx,y=G.hero.y+dy;if(inB(x,y))flash(x,y,'#c7ced6',.3);const e=enemyAt(x,y);if(e)hurtEnemy(e,1)}}
-function doThrow(e){sfx.throw();G.cd.throw=G.up.throwCd;proj={x0:G.hero.x,y0:G.hero.y,x1:e.x,y1:e.y,t:0};flash(e.x,e.y,'#ffffff',.25);hurtEnemy(e,G.up.throwDmg)}
+for(const [dx,dy] of DIRS){const e=enemyAt(x+dx,y+dy);if(e){if(e.t!=='boss'){e.tel=null;e.stun=true}if(G.up.quake)hurtEnemy(e,1)}}}
+function doBash(e){sfx.bash();G.cd.bash=G.up.bashCd;shake=.15;flash(e.x,e.y,'#4aa3ff');
+if(e.t==='boss'){hurtEnemy(e,1+G.up.bashDmg);ftext(e.x,e.y,'too heavy','#b3a28e');return}
+const dx=Math.sign(e.x-G.hero.x),dy=Math.sign(e.y-G.hero.y);e.tel=null;e.stun=true;
+if(G.up.bashDmg)hurtEnemy(e,1);if(e.dead)return;
+let cx=e.x,cy=e.y;
+for(;;){const nx=cx+dx,ny=cy+dy;
+ if(!inB(nx,ny)||tile(nx,ny)===1){hurtEnemy(e,1);break}
+ const o=enemyAt(nx,ny);if(o){hurtEnemy(e,1);hurtEnemy(o,1);break}
+ if(heroAt(nx,ny))break;
+ cx=nx;cy=ny;const t=tile(cx,cy);
+ if(DEADLY(t)&&e.t!=='ghost'){e.x=cx;e.y=cy;ftext(cx,cy,t===2?'Burned!':'Fell!','#ff8a2b');e.hp=1;hurtEnemy(e,1);return}
+ if(t===3){e.x=cx;e.y=cy;hurtEnemy(e,1);return}
+ if(t!==4)break}
+e.x=cx;e.y=cy}
+function swordHit(e){let d=G.up.dmg+(G.up.axe&&e.hp<e.max?1:0);sfx.slash();for(let i=0;i<3;i++)flash(e.x,e.y,'#ffffff',.2);hurtEnemy(e,d);
+if(G.up.bolt){const others=G.en.filter(o=>!o.dead&&o!==e&&cheb(o,G.hero)===1);if(others.length){const o=pickA(others);flash(o.x,o.y,'#ffd04a',.4);hurtEnemy(o,1)}}}
+function doSpin(){sfx.spin();G.cd.spin=G.up.spinCd;shake=.12;for(const [dx,dy] of DIRS){const x=G.hero.x+dx,y=G.hero.y+dy;if(inB(x,y))flash(x,y,'#c7ced6',.3);const e=enemyAt(x,y);if(e)hurtEnemy(e,G.up.spinDmg)}}
+function doThrow(e){sfx.throw();G.cd.throw=G.up.throwCd;const dx=Math.sign(e.x-G.hero.x),dy=Math.sign(e.y-G.hero.y);let tx=e.x,ty=e.y;
+if(G.up.pierce){const hits=[];for(let i=1;i<=5;i++){const x=G.hero.x+dx*i,y=G.hero.y+dy*i;if(!inB(x,y)||tile(x,y)===1)break;tx=x;ty=y;const o=enemyAt(x,y);if(o)hits.push(o)}hits.forEach(o=>{flash(o.x,o.y,'#fff',.25);hurtEnemy(o,G.up.throwDmg)})}
+else{flash(e.x,e.y,'#ffffff',.25);hurtEnemy(e,G.up.throwDmg)}
+proj={x0:G.hero.x,y0:G.hero.y,x1:tx,y1:ty,t:0}}
+function doGuard(){sfx.guard();G.cd.guard=G.up.guardCd;G.guard=true;for(const [dx,dy] of DIRS)flash(G.hero.x+dx,G.hero.y+dy,'#9fd0ff',.4)}
+function doHook(e){sfx.throw();G.cd.hook=G.up.hookCd;const dx=Math.sign(e.x-G.hero.x),dy=Math.sign(e.y-G.hero.y);proj={x0:e.x,y0:e.y,x1:G.hero.x,y1:G.hero.y,t:0};
+if(e.t==='boss'){hurtEnemy(e,1+G.up.hookDmg);return}
+const nx=G.hero.x+dx,ny=G.hero.y+dy;if(freeFor(nx,ny)||tile(nx,ny)===3&&!enemyAt(nx,ny)){e.x=nx;e.y=ny}e.tel=null;e.stun=true;flash(e.x,e.y,'#c7ced6');if(G.up.hookDmg)hurtEnemy(e,1)}
+function doBomb(x,y){sfx.boom();shake=.25;G.cd.bomb=G.up.bombCd;proj={x0:G.hero.x,y0:G.hero.y,x1:x,y1:y,t:0};for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){const px=x+i,py=y+j;if(!inB(px,py))continue;flash(px,py,'#ff8a2b',.5);const e=enemyAt(px,py);if(e)hurtEnemy(e,G.up.bombDmg)}}
 
 /* ---------- Input ---------- */
 const stage=$('stage'),cv=$('cv'),ctx=cv.getContext('2d');
 let W=300,H=300,ts=40,ox=0,oy=0;
-function resize(){const dpr=Math.min(2,window.devicePixelRatio||1);W=stage.clientWidth;H=stage.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ctx.imageSmoothingEnabled=false;ts=Math.floor(Math.min((W-12)/C,(H-12)/R));ox=Math.floor((W-C*ts)/2);oy=Math.floor((H-R*ts)/2)}
+function resize(){const dpr=Math.min(2,window.devicePixelRatio||1);W=stage.clientWidth;H=stage.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ts=Math.floor(Math.min((W-12)/C,(H-12)/R));ox=Math.floor((W-C*ts)/2);oy=Math.floor((H-R*ts)/2)}
 const ro=new ResizeObserver(resize);ro.observe(stage);resize();
 cv.addEventListener('pointerdown',ev=>{audioInit();if(!G||G.over||busy||!$('modal').hidden)return;const r=cv.getBoundingClientRect(),x=Math.floor((ev.clientX-r.left-ox)/ts),y=Math.floor((ev.clientY-r.top-oy)/ts);if(!inB(x,y))return;
 const e=enemyAt(x,y),d=cheb({x,y},G.hero);
 if(mode==='leap'){if(leapTargets().some(p=>p.x===x&&p.y===y))act(()=>doLeap(x,y));else{mode=null;hud()}return}
 if(mode==='bash'){if(e&&d===1)act(()=>doBash(e));else{mode=null;hud()}return}
 if(mode==='throw'){if(e&&throwTargets().includes(e))act(()=>doThrow(e));else{mode=null;hud()}return}
-if(e&&d!==1){showFoe(e.t,false);return}
+if(mode==='hook'){if(e&&hookTargets().includes(e))act(()=>doHook(e));else{mode=null;hud()}return}
+if(mode==='bomb'){if(bombTargets().some(p=>p.x===x&&p.y===y))act(()=>doBomb(x,y));else{mode=null;hud()}return}
+if(e&&d!==1){if(e.t==='boss')showBoss(e.b);else showFoe(e.t,false);return}
 if(d!==1)return;
-if(e){act(()=>{sfx.slash();for(let i=0;i<3;i++)flash(x,y,'#ffffff',.2);hurtEnemy(e,G.up.dmg)});return}
-if(tile(x,y)!==0)return;
-act(()=>{sfx.step();G.hero.x=x;G.hero.y=y;return onStairs()?'descend':null})});
+if(e){act(()=>swordHit(e));return}
+if(!WALK(tile(x,y))){toast(tile(x,y)===1?'A wall blocks the way.':'Too dangerous to step there!');return}
+act(()=>{sfx.step();stepHero(x,y,x-G.hero.x,y-G.hero.y)})});
 function ready(k){return G&&!G.over&&G.cd[k]===0}
-$('bLeap').addEventListener('click',()=>{audioInit();if(!ready('leap'))return;mode=mode==='leap'?null:'leap';if(mode&&!leapTargets().length){mode=null;toast('Nowhere to land.')}hud()});
-$('bBash').addEventListener('click',()=>{audioInit();if(!ready('bash'))return;if(!G.en.some(e=>cheb(e,G.hero)===1)){toast('Bash needs a monster right next to you.');return}mode=mode==='bash'?null:'bash';hud()});
-$('bSpin').addEventListener('click',()=>{audioInit();if(!G)return;if(!G.ab.spin){toast('Spin unlocks from an upgrade card.');return}if(!ready('spin'))return;act(doSpin)});
-$('bThrow').addEventListener('click',()=>{audioInit();if(!G)return;if(!G.ab.throw){toast('Spear throw unlocks from an upgrade card.');return}if(!ready('throw'))return;if(!throwTargets().length){toast('No monster in a straight line.');return}mode=mode==='throw'?null:'throw';hud()});
-$('bWait').addEventListener('click',()=>{audioInit();if(!G||G.over)return;act(()=>{ftext(G.hero.x,G.hero.y,'wait','#b3a28e')})});
+function useAbility(k){audioInit();if(!G||G.over||busy||!$('modal').hidden)return;
+if(k==='wait'){act(()=>ftext(G.hero.x,G.hero.y,'wait','#b3a28e'));return}
+if(!ready(k))return;
+if(k==='spin'){act(doSpin);return}
+if(k==='guard'){act(doGuard);return}
+const need={leap:leapTargets,bash:()=>G.en.filter(e=>cheb(e,G.hero)===1),throw:throwTargets,hook:hookTargets,bomb:bombTargets}[k];
+const msg={leap:'Nowhere to land.',bash:'Bash needs a monster right next to you.',throw:'No monster in a straight line.',hook:'Hook needs a monster 2 to 4 squares away in a straight line.',bomb:'Nothing to bomb.'}[k];
+if(mode===k){mode=null;hud();return}
+if(!need().length){toast(msg);return}
+mode=k;hud()}
 
 /* ---------- Pictures for menus ---------- */
-function patternURL(t){const p=ED[t].pat,s=26,c=document.createElement('canvas');c.width=c.height=5*s;const x=c.getContext('2d');x.imageSmoothingEnabled=false;
+function patternURL(spriteImg,p,isGhost){const s=26,c=document.createElement('canvas');c.width=c.height=5*s;const x=c.getContext('2d');
 for(let j=0;j<5;j++)for(let i=0;i<5;i++){x.fillStyle=(i+j)%2?'#2d2622':'#28211d';x.fillRect(i*s,j*s,s,s)}
-(p.path||[]).forEach(([i,j])=>{x.fillStyle='rgba(255,200,61,.45)';x.fillRect(i*s+6,j*s+6,s-12,s-12)});
+(p.walls||[]).forEach(([i,j])=>{x.fillStyle='#5a4d43';x.fillRect(i*s+1,j*s+1,s-2,s-2)});
+(p.green||[]).forEach(([i,j])=>{x.fillStyle='rgba(123,211,90,.55)';x.fillRect(i*s+1,j*s+1,s-2,s-2)});
+(p.path||[]).forEach(([i,j])=>{x.fillStyle='rgba(255,200,61,.5)';x.fillRect(i*s+6,j*s+6,s-12,s-12)});
 p.red.forEach(([i,j])=>{x.fillStyle='rgba(255,40,30,.55)';x.fillRect(i*s+1,j*s+1,s-2,s-2);x.strokeStyle='#ff5a46';x.lineWidth=2;x.strokeRect(i*s+3,j*s+3,s-6,s-6)});
-x.imageSmoothingEnabled=!!ASSETS.hero;x.drawImage(spr('hero'),p.h[0]*s+3,p.h[1]*s+3,s-6,s-6);x.imageSmoothingEnabled=!!ASSETS[t];x.drawImage(spr(t),p.e[0]*s+2,p.e[1]*s+2,s-4,s-4);
-if(p.split){x.drawImage(spr(t),0*s+7,4*s+9,s-14,s-14);x.drawImage(spr(t),4*s+7,4*s+9,s-14,s-14)}
+const put=(im,i,j,pad)=>{x.imageSmoothingEnabled=!(im instanceof HTMLCanvasElement)||!!im._smooth;x.drawImage(im,i*s+pad,j*s+pad,s-pad*2,s-pad*2)};
+put(spr('hero'),p.h[0],p.h[1],3);if(p.ally)put(spr('grunt'),p.ally[0],p.ally[1],4);
+(p.summon||[]).forEach(([i,j])=>put(spr('grunt'),i,j,6));
+x.globalAlpha=isGhost?.75:1;put(spriteImg,p.e[0],p.e[1],2);x.globalAlpha=1;
+if(p.split){put(spr('slime'),0,4,8);put(spr('slime'),4,4,8)}
 return c.toDataURL()}
 function img(src,size){return `<img class="px" src="${src}" width="${size}" height="${size}" alt="">`}
 function showFoe(t,isNew){helpOpen=false;busy=true;setTimeout(()=>busy=false,200);const e=ED[t];
-modal(`<h2>${isNew?'New monster!':e.n}</h2>${isNew?`<p style="margin:0;color:var(--ink);font-size:18px">${e.n}</p>`:''}<div class="foe">${img(SPRURL[t],84)}<span class="arrow">→</span><img class="px" src="${patternURL(t)}" width="130" height="130" alt="Attack pattern"></div><p>${e.d}</p><p style="font-size:13px">Red squares show where it hits.</p><button class="go" id="mgo">Got it</button>`,()=>$('mgo').onclick=closeModal)}
+modal(`<h2>${isNew?'New monster!':e.n}</h2>${isNew?`<p style="margin:0;color:var(--ink);font-size:18px">${e.n}</p>`:''}<div class="foe">${img(SPRURL[t],84)}<span class="arrow">→</span><img class="px" src="${patternURL(spr(t),e.pat,t==='ghost')}" width="130" height="130" alt="Attack pattern"></div><p>${e.d}</p><p style="font-size:13px">Red squares show where it hits.</p><button class="go" id="mgo">Got it</button>`,()=>$('mgo').onclick=()=>{closeModal();nextQ()})}
+function bossSprite(b){return ASSETS['boss_'+b]||tinted(BOSSES[b].base,BOSSES[b].tint)}
+function showBoss(b){helpOpen=false;const B=BOSSES[b];const P={ring:{e:[2,2],h:[3,2],red:sq(2,2).filter(p=>!(p[0]===2&&p[1]===2))},cross:{e:[2,2],h:[2,0],red:[[2,0],[2,1],[2,3],[2,4],[0,2],[1,2],[3,2],[4,2]]},xlines:{e:[2,2],h:[0,0],red:[[0,0],[1,1],[3,3],[4,4],[4,0],[3,1],[1,3],[0,4]]},plusHero:{e:[0,0],h:[3,3],red:[[3,3],[2,3],[4,3],[3,2],[3,4]]},bombHero:{e:[0,0],h:[3,3],red:sq(3,3)}};
+const pics=B.pat.filter(p=>P[p]).slice(0,2).map(p=>`<img class="px" src="${patternURL(bossSprite(b),P[p])}" width="110" height="110" alt="">`).join('');
+modal(`<h2>Boss!</h2><p style="margin:0;color:var(--ink);font-size:20px">${B.n}</p><div class="foe">${img(bigURL(bossSprite(b),(bossSprite(b).naturalWidth||bossSprite(b).width)<32?6:1),96)}</div><div class="foe">${pics}</div><p>${B.d}</p><p style="font-size:13px">Bosses can't be shoved, stunned or yanked. Watch the red squares!</p><button class="go" id="mgo">Fight!</button>`,()=>$('mgo').onclick=()=>{closeModal();nextQ()})}
+function tilePic(t){const c=document.createElement('canvas');c.width=c.height=96;const x=c.getContext('2d');drawTile(x,t,0,0,96,1,1,null,true);return c.toDataURL()}
+function showZone(bi){helpOpen=false;const h=HAZ[bi.haz];
+modal(`<h2>${bi.n}</h2><p>A new part of the dungeon.</p><div class="foe"><img src="${tilePic(h.t)}" width="96" height="96" alt="" style="border-radius:10px"></div><p><b style="color:var(--ink)">${h.n}:</b> ${h.d}</p><button class="go" id="mgo">Onward</button>`,()=>$('mgo').onclick=()=>{closeModal();nextQ()})}
 
 /* ---------- Modals ---------- */
-function modal(html,bind){$('mbox').innerHTML=html;$('modal').hidden=false;bind&&bind()}
+function modal(html,bind){$('mbox').innerHTML=html;$('modal').hidden=false;$('mbox').scrollTop=0;bind&&bind()}
 function closeModal(){$('modal').hidden=true}
-function helpHTML(){const seen=Object.keys(ED).filter(t=>t==='grunt'||(G&&G.seen[t])||M.bestFloor>=8);return `${SPLASH?`<img src="${SPLASH}" alt="" style="width:100%;border-radius:10px;margin-bottom:10px;display:block">`:''}<h2>How to delve</h2><ul>
+function helpHTML(){const seen=Object.keys(ED).filter(t=>t==='grunt'||(G&&G.seen[t]));return `${SPLASH?`<img src="${SPLASH}" alt="" style="width:100%;border-radius:10px;margin-bottom:10px;display:block">`:''}<h2>How to delve</h2><ul>
 <li><b>Tap a square next to you</b> to move. <b>Tap a monster next to you</b> to hit it.</li>
 <li><b>Red squares</b> = where monsters hit next. Don't stand on red when your turn ends.</li>
 <li><b>Monsters hurt each other.</b> Trick them into it.</li>
 <li>${img(ICONURL.leap,18)} <b>Leap</b> jumps 2 squares and stuns monsters next to you.</li>
-<li>${img(ICONURL.shield,18)} <b>Bash</b> shoves a monster. Into a wall or monster = 1 damage. Into lava = gone.</li>
-<li>${img(ICONURL.spin,18)} <b>Spin</b> and ${img(ICONURL.throw,18)} <b>Throw</b> unlock from upgrade cards.</li>
-<li><b>Stairs</b> work anytime, but only a cleared floor gives an upgrade.</li></ul>
+<li>${img(ICONURL.shield,18)} <b>Bash</b> shoves a monster. Into a wall or monster = 1 damage. Into lava, pits or thorns = big trouble for it.</li>
+<li>${img(ICONURL.spin,18)} ${img(ICONURL.throw,18)} ${img(ICONURL.guard,18)} ${img(ICONURL.hook,18)} ${img(ICONURL.bomb,18)} More powers unlock from upgrade cards.</li>
+<li><b>Defeat every monster</b> to open the stairs. Every floor gives a prize, and every 5th floor has a boss.</li></ul>
 <p style="margin-bottom:0">Monsters you've met (tap one):</p><div class="legend">${seen.map(t=>`<button data-f="${t}">${img(SPRURL[t],36)}${ED[t].n}</button>`).join('')}</div>
 <button class="go" id="mgo">${G&&!G.over&&G.turn>0?'Back to the dungeon':'Start delving'}</button><div class="ver">Depthbound ${VERSION}</div>`}
-function showHelp(){helpOpen=true;modal(helpHTML(),()=>{$('mgo').onclick=()=>{audioInit();helpOpen=false;closeModal()};document.querySelectorAll('.legend button').forEach(b=>b.onclick=()=>showFoe(b.dataset.f,false))})}
-function upHTML(pick){return `<h2>Floor ${G.f} cleared!</h2><p>Pick a prize.</p>${pick.map(u=>`<button class="up" data-u="${u.id}">${img(ICONURL[u.ic],64)}<div><b>${u.n}</b><span>${u.d}</span></div><em class="${u.b==='NEW'?'new':''}">${u.b}</em></button>`).join('')}`}
-function bindUps(){document.querySelectorAll('.up').forEach(b=>b.onclick=()=>{const u=UPS.find(x=>x.id===b.dataset.u);u.a();G.taken[u.id]=(G.taken[u.id]||0)+1;G.pending=null;sfx.up();closeModal();newFloor(G.f+1)})}
-function offerUpgrades(){const pool=UPS.filter(u=>(G.taken[u.id]||0)<u.max&&(!u.ok||u.ok())&&(!u.minF||G.f>=u.minF)&&(!u.need||G.ab[u.need]));for(let i=pool.length-1;i>0;i--){const j=rand(i+1);[pool[i],pool[j]]=[pool[j],pool[i]]}
-const pick=pool.slice(0,3);const nw=pool.find(u=>u.b==='NEW');if(nw&&!pick.includes(nw)&&Math.random()<.5)pick[2]=nw;
+function showHelp(){helpOpen=true;modal(helpHTML(),()=>{$('mgo').onclick=()=>{audioInit();helpOpen=false;closeModal();nextQ()};document.querySelectorAll('.legend button').forEach(b=>b.onclick=()=>showFoe(b.dataset.f,false))})}
+function upHTML(pick){const boss=isBossFloor(G.f);return `<h2>${boss?'Boss defeated!':'Floor '+G.f+' cleared!'}</h2><p>${boss?'Pick a relic.':'Pick a prize.'}</p>${pick.map(u=>`<button class="up" data-u="${u.id}">${img(ICONURL[u.ic],64)}<div><b>${u.n}</b><span>${u.d}</span></div><em class="${u.b==='NEW'?'new':''}">${u.b}</em></button>`).join('')}`}
+function bindUps(){document.querySelectorAll('.up').forEach(b=>b.onclick=()=>{const u=b.dataset.u==='glory'?GLORY:UPS.find(x=>x.id===b.dataset.u);u.a();G.taken[u.id]=(G.taken[u.id]||0)+1;G.pending=null;sfx.up();closeModal();newFloor(G.f+1)})}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=rand(i+1);[a[i],a[j]]=[a[j],a[i]]}return a}
+function offerUpgrades(){const ok=u=>(G.taken[u.id]||0)<u.max&&(!u.ok||u.ok())&&(!u.minF||G.f>=u.minF)&&(!u.need||G.ab[u.need]);
+const pool=shuffle(UPS.filter(ok));let pick;
+if(isBossFloor(G.f)){const rel=pool.filter(u=>u.r);pick=rel.slice(0,3);for(const u of pool)if(pick.length<3&&!pick.includes(u))pick.push(u)}
+else{const non=pool.filter(u=>!u.r||G.f>=5);pick=non.slice(0,3);const nw=non.find(u=>u.b==='NEW');if(nw&&!pick.includes(nw)&&Math.random()<.6)pick[pick.length-1]=nw}
+while(pick.length<3)pick.push(GLORY);
 G.pending=pick.map(u=>u.id);save();modal(upHTML(pick),bindUps)}
 function gameOver(){try{localStorage.removeItem(RK)}catch(e){}
 const nb=G.score>M.bestScore;if(nb)M.bestScore=G.score;saveMeta();hud();
-modal(`<h2>You fell on floor ${G.f}</h2><div class="st"><span>Score</span><span>${G.score}${nb?' (new best!)':''}</span><span>Monsters slain</span><span>${G.kills}</span><span>Turns survived</span><span>${G.turn}</span><span>Best floor ever</span><span>${M.bestFloor}</span><span>Best score ever</span><span>${M.bestScore}</span></div><button class="go" id="mgo">Delve again</button>`,()=>$('mgo').onclick=()=>{closeModal();newRun()})}
+modal(`<h2>You fell on floor ${G.f}</h2><p>${biomeOf(G.f).n}</p><div class="st"><span>Score</span><span>${G.score}${nb?' (new best!)':''}</span><span>Monsters slain</span><span>${G.kills}</span><span>Turns survived</span><span>${G.turn}</span><span>Best floor ever</span><span>${M.bestFloor}</span><span>Best score ever</span><span>${M.bestScore}</span></div><button class="go" id="mgo">Delve again</button>`,()=>$('mgo').onclick=()=>{closeModal();newRun()})}
 $('helpb').addEventListener('click',showHelp);
 
 /* ---------- HUD ---------- */
 function heart(full){const m=[".XX.XX.","XXXXXXX","XXXXXXX",".XXXXX.","..XXX..","...X..."];let r='';m.forEach((row,y)=>[...row].forEach((c,x)=>{if(c==='X')r+=`<rect x="${x}" y="${y}" width="1" height="1"/>`}));return `<svg viewBox="0 0 7 6" shape-rendering="crispEdges" fill="${full?'#e0402b':'#3a302a'}">${r}</svg>`}
-const BAR=[['bLeap','leap','leap'],['bBash','shield','bash'],['bSpin','spin','spin'],['bThrow','throw','throw'],['bWait','wait',null]];
-function setBarIcons(){BAR.forEach(([id,ic])=>{$(id).querySelector('img').src=ICONURL[ic]})}
-setBarIcons();
+let barKey='';
+function renderBar(force){if(!G)return;const list=ABIL.filter(a=>BASEAB[a.k]||G.ab[a.k]);const key=list.map(a=>a.k).join()+Object.values(ICONURL).length;
+$('bar').innerHTML=list.map(a=>`<button class="ab" data-k="${a.k}"><img class="px" alt="" src="${ICONURL[a.ic]}"><b>${a.n}</b><span>ready</span></button>`).join('');
+$('bar').querySelectorAll('.ab').forEach(b=>b.onclick=()=>useAbility(b.dataset.k));barKey=key;hud()}
 let lastHearts='';
 function hud(){if(!G)return;const hk=G.hero.hp+'/'+G.hero.max;if(hk!==lastHearts){lastHearts=hk;let s='';for(let i=0;i<G.hero.max;i++)s+=heart(i<G.hero.hp);$('hearts').innerHTML=s}
 $('floor').textContent='Floor '+G.f;$('score').textContent=G.score+' pts';$('best').innerHTML='Best<br>floor '+M.bestFloor;
-BAR.forEach(([id,ic,k])=>{if(!k)return;const b=$(id),locked=(k==='spin'||k==='throw')&&!G.ab[k],cd=G.cd[k];
- b.querySelector('span').textContent=locked?'locked':cd?cd+' turn'+(cd>1?'s':''):'ready';
- b.classList.toggle('lock',locked);b.classList.toggle('ready',!locked&&!cd);b.classList.toggle('cool',!locked&&!!cd);b.classList.toggle('on',mode===k)})}
+$('bar').querySelectorAll('.ab').forEach(b=>{const k=b.dataset.k;if(k==='wait'){b.querySelector('span').textContent='skip';return}const cd=G.cd[k];
+ b.querySelector('span').textContent=cd?cd+' turn'+(cd>1?'s':''):'ready';b.classList.toggle('ready',!cd);b.classList.toggle('cool',!!cd);b.classList.toggle('on',mode===k)})}
 
 /* ---------- Render ---------- */
+function dimg(i,...a){const c=ctx;c.imageSmoothingEnabled=!(i instanceof HTMLCanvasElement)||!!i._smooth;c.imageSmoothingQuality='high';c.drawImage(i,...a)}
 const hash=(x,y,f)=>((x*73856093)^(y*19349663)^(f*83492791))>>>0;
+function drawTile(c,t,px,py,ts,x,y,tint,solo){const hsh=hash(x,y,G?G.f:1);const im=(k,...a)=>{c.imageSmoothingEnabled=true;c.drawImage(ASSETS[k],...a)};
+ if(ASSETS.floor){im('floor',px,py,ts,ts);c.fillStyle=(x+y)%2?'rgba(12,9,7,.55)':'rgba(12,9,7,.62)';c.fillRect(px,py,ts,ts)}else{c.fillStyle=(x+y)%2?'#2d2622':'#28211d';c.fillRect(px,py,ts,ts);if(hsh%5===0){c.fillStyle='#1f1916';c.fillRect(px+ts*.2,py+ts*.6,ts*.3,2);c.fillRect(px+ts*.45,py+ts*.6,2,ts*.2)}}
+ if(t===1){if(ASSETS.wall)im('wall',px,py,ts,ts);else{c.fillStyle='#211b17';c.fillRect(px+2,py+ts*.25,ts-4,ts*.75-2);c.fillStyle='#5a4d43';c.fillRect(px+2,py+2,ts-4,ts*.6);c.fillStyle='#6e6054';c.fillRect(px+2,py+2,ts-4,ts*.12)}}
+ if(tint){c.fillStyle=tint;c.fillRect(px,py,ts,ts)}
+ if(t===2){if(ASSETS.lava)im('lava',px,py,ts,ts);else{c.fillStyle='#9a2f0a';c.fillRect(px,py,ts,ts);c.fillStyle='#e2581a';const o=Math.sin(time*2+x+y)*ts*.08;c.fillRect(px+ts*.15+o,py+ts*.2,ts*.45,ts*.18);c.fillRect(px+ts*.35-o,py+ts*.6,ts*.5,ts*.16)}}
+ if(t===3){if(ASSETS.thorns)im('thorns',px,py,ts,ts);else{c.fillStyle='rgba(30,60,20,.7)';c.fillRect(px+2,py+2,ts-4,ts-4);c.fillStyle='#7bd35a';for(let i=0;i<5;i++){const bx=px+ts*(.12+i*.18),by=py+ts*(i%2?.45:.8);c.beginPath();c.moveTo(bx,by);c.lineTo(bx+ts*.07,by-ts*.32);c.lineTo(bx+ts*.14,by);c.fill()}c.fillStyle='#3f7a22';c.fillRect(px+2,py+ts*.8,ts-4,ts*.12)}}
+ if(t===4){if(ASSETS.ice)im('ice',px,py,ts,ts);else{c.fillStyle='rgba(170,225,255,.75)';c.fillRect(px+1,py+1,ts-2,ts-2);c.fillStyle='rgba(255,255,255,.8)';c.fillRect(px+ts*.15,py+ts*.2,ts*.35,3);c.fillRect(px+ts*.5,py+ts*.6,ts*.3,3);c.fillStyle='rgba(90,160,220,.6)';c.fillRect(px+1,py+ts-4,ts-2,3)}}
+ if(t===5){const hot=solo||ventsHot();if(ASSETS.vent)im('vent',px,py,ts,ts);else{c.fillStyle='#1a1412';c.fillRect(px+3,py+3,ts-6,ts-6);c.fillStyle=hot?'#ff8a2b':'#5a3a2a';for(let i=0;i<4;i++)c.fillRect(px+ts*.18,py+ts*(.2+i*.17),ts*.64,ts*.07)}
+  if(hot&&!solo){c.fillStyle='rgba(255,60,20,'+(.3+.12*Math.sin(time*8))+')';c.fillRect(px+1,py+1,ts-2,ts-2);c.strokeStyle='rgba(255,140,60,.9)';c.lineWidth=2;c.strokeRect(px+3,py+3,ts-6,ts-6)}}
+ if(t===6){if(ASSETS.pit)im('pit',px,py,ts,ts);else{c.fillStyle='#050308';c.fillRect(px,py,ts,ts);c.strokeStyle='#5b2380';c.lineWidth=3;c.strokeRect(px+2,py+2,ts-4,ts-4);c.fillStyle='rgba(176,122,224,.25)';c.fillRect(px+ts*.3,py+ts*.3,ts*.4,ts*.4)}}}
+function eSprite(e){return e.t==='boss'?bossSprite(e.b):e.elite?tinted(e.t,'rgba(255,200,60,.38)'):spr(e.t)}
 function draw(dt){const c=ctx;c.save();c.clearRect(0,0,W,H);c.fillStyle='#14110f';c.fillRect(0,0,W,H);
 if(shake>0)c.translate((Math.random()-.5)*8,(Math.random()-.5)*8);
 if(!G){c.restore();return}
-const cleared=G.en.length===0;
-for(let y=0;y<R;y++)for(let x=0;x<C;x++){const px=ox+x*ts,py=oy+y*ts,t=tile(x,y),hsh=hash(x,y,G.f);
- if(ASSETS.floor){dimg(ASSETS.floor,px,py,ts,ts);c.fillStyle=(x+y)%2?'rgba(12,9,7,.55)':'rgba(12,9,7,.62)';c.fillRect(px,py,ts,ts)}else{c.fillStyle=(x+y)%2?'#2d2622':'#28211d';c.fillRect(px,py,ts,ts);
- if(hsh%5===0){c.fillStyle='#1f1916';c.fillRect(px+ts*.2,py+ts*.6,ts*.3,2);c.fillRect(px+ts*.45,py+ts*.6,2,ts*.2)}}
- if(t===1){if(ASSETS.wall)dimg(ASSETS.wall,px,py,ts,ts);else{c.fillStyle='#211b17';c.fillRect(px+2,py+ts*.25,ts-4,ts*.75-2);c.fillStyle='#5a4d43';c.fillRect(px+2,py+2,ts-4,ts*.6);c.fillStyle='#6e6054';c.fillRect(px+2,py+2,ts-4,ts*.12);c.fillStyle='#4a3f37';c.fillRect(px+ts*.5,py+ts*.15,2,ts*.45)}}
- if(t===2){if(ASSETS.lava)dimg(ASSETS.lava,px,py,ts,ts);else{c.fillStyle='#9a2f0a';c.fillRect(px,py,ts,ts);c.fillStyle='#e2581a';const o=Math.sin(time*2+x+y)*ts*.08;c.fillRect(px+ts*.15+o,py+ts*.2,ts*.45,ts*.18);c.fillRect(px+ts*.35-o,py+ts*.6,ts*.5,ts*.16);c.fillStyle='#ffb347';c.fillRect(px+ts*.25+o,py+ts*.24,ts*.15,ts*.08)}}
- if(x===G.stairs.x&&y===G.stairs.y){if(ASSETS.stairs)dimg(ASSETS.stairs,px,py,ts,ts);else{c.fillStyle='#0b0908';c.fillRect(px+3,py+3,ts-6,ts-6);c.fillStyle='#5a4d43';for(let i=0;i<4;i++)c.fillRect(px+3+i*ts*.1,py+ts*.22+i*ts*.17,ts-6-i*ts*.2,ts*.08)}
-  if(cleared){c.strokeStyle='rgba(255,200,61,'+(.6+.4*Math.sin(time*5))+')';c.lineWidth=3;c.strokeRect(px+2.5,py+2.5,ts-5,ts-5)}}}
+const bi=biomeOf(G.f),open=cleared();
+for(let y=0;y<R;y++)for(let x=0;x<C;x++){const px=ox+x*ts,py=oy+y*ts;drawTile(c,tile(x,y),px,py,ts,x,y,bi.tint);
+ if(x===G.stairs.x&&y===G.stairs.y){if(ASSETS.stairs){c.imageSmoothingEnabled=true;c.drawImage(ASSETS.stairs,px,py,ts,ts)}else{c.fillStyle='#0b0908';c.fillRect(px+3,py+3,ts-6,ts-6);c.fillStyle='#5a4d43';for(let i=0;i<4;i++)c.fillRect(px+3+i*ts*.1,py+ts*.22+i*ts*.17,ts-6-i*ts*.2,ts*.08)}
+  if(open){c.strokeStyle='rgba(255,200,61,'+(.6+.4*Math.sin(time*5))+')';c.lineWidth=3;c.strokeRect(px+2.5,py+2.5,ts-5,ts-5)}
+  else{c.fillStyle='rgba(0,0,0,.45)';c.fillRect(px,py,ts,ts);c.strokeStyle='#8a8f99';c.lineWidth=3;c.beginPath();c.moveTo(px+4,py+4);c.lineTo(px+ts-4,py+ts-4);c.moveTo(px+ts-4,py+4);c.lineTo(px+4,py+ts-4);c.stroke();c.fillStyle='#ffd04a';c.fillRect(px+ts/2-5,py+ts/2-4,10,9);c.strokeStyle='#ffd04a';c.lineWidth=2;c.strokeRect(px+ts/2-3,py+ts/2-9,6,6)}}}
 c.strokeStyle='#00000055';c.lineWidth=1;for(let i=0;i<=C;i++){c.beginPath();c.moveTo(ox+i*ts+.5,oy);c.lineTo(ox+i*ts+.5,oy+R*ts);c.stroke()}for(let j=0;j<=R;j++){c.beginPath();c.moveTo(ox,oy+j*ts+.5);c.lineTo(ox+C*ts,oy+j*ts+.5);c.stroke()}
 if(!G.over&&$('modal').hidden){
- if(mode==='leap'){for(const p of leapTargets()){c.fillStyle='rgba(74,163,255,.28)';c.fillRect(ox+p.x*ts+2,oy+p.y*ts+2,ts-4,ts-4)}}
- else if(mode==='bash'||mode==='throw'){c.strokeStyle='#9fd0ff';c.lineWidth=3;const list=mode==='bash'?G.en.filter(e=>cheb(e,G.hero)===1):throwTargets();for(const e of list)c.strokeRect(ox+e.x*ts+3,oy+e.y*ts+3,ts-6,ts-6)}
- else{c.strokeStyle='rgba(255,200,61,.35)';c.lineWidth=2;for(const [dx,dy] of DIRS){const x=G.hero.x+dx,y=G.hero.y+dy;if(inB(x,y)&&tile(x,y)===0)c.strokeRect(ox+x*ts+4,oy+y*ts+4,ts-8,ts-8)}}}
-const pulse=(ASSETS.floor?.4:.26)+.1*Math.sin(time*6);
-for(const e of G.en)if(e.tel)for(const p of e.tel){const px=ox+p.x*ts,py=oy+p.y*ts;c.fillStyle=e.t==='beetle'?'rgba(255,120,20,'+(pulse+.05)+')':'rgba(255,40,30,'+pulse+')';c.fillRect(px+1,py+1,ts-2,ts-2);c.strokeStyle='rgba(255,90,70,.9)';c.lineWidth=2;c.strokeRect(px+3,py+3,ts-6,ts-6)}
+ if(mode==='leap'||mode==='bomb'){for(const p of (mode==='leap'?leapTargets():bombTargets())){c.fillStyle=mode==='leap'?'rgba(74,163,255,.28)':'rgba(255,138,43,.18)';c.fillRect(ox+p.x*ts+2,oy+p.y*ts+2,ts-4,ts-4)}}
+ else if(mode==='bash'||mode==='throw'||mode==='hook'){c.strokeStyle='#9fd0ff';c.lineWidth=3;const list=mode==='bash'?G.en.filter(e=>cheb(e,G.hero)===1):mode==='throw'?throwTargets():hookTargets();for(const e of list)c.strokeRect(ox+e.x*ts+3,oy+e.y*ts+3,ts-6,ts-6)}
+ else{c.strokeStyle='rgba(255,200,61,.35)';c.lineWidth=2;for(const [dx,dy] of DIRS){const x=G.hero.x+dx,y=G.hero.y+dy;if(inB(x,y)&&WALK(tile(x,y)))c.strokeRect(ox+x*ts+4,oy+y*ts+4,ts-8,ts-8)}}}
+const pulse=.4+.1*Math.sin(time*6);
+for(const e of G.en)if(e.tel)for(const p of e.tel){const px=ox+p.x*ts,py=oy+p.y*ts;c.fillStyle=e.t==='beetle'||e.t==='bomber'?'rgba(255,120,20,'+pulse+')':'rgba(255,40,30,'+pulse+')';c.fillRect(px+1,py+1,ts-2,ts-2);c.strokeStyle='rgba(255,90,70,.9)';c.lineWidth=2;c.strokeRect(px+3,py+3,ts-6,ts-6)}
 const lerp=Math.min(1,dt*16),sz=ts*.82,off=(ts-sz)/2;
-for(const e of G.en){e.rx+=(e.x-e.rx)*lerp;e.ry+=(e.y-e.ry)*lerp;e.fl=Math.max(0,(e.fl||0)-dt);const s=e.small?sz*.65:sz,o=(ts-s)/2,px=ox+e.rx*ts+o,py=oy+e.ry*ts+o+(e.t==='bat'?Math.sin(time*8+e.x)*2:0);
- fimg(spr(e.t,e.fl>0),e.fl>0,px,py,s,s);
- if(e.max>1){for(let i=0;i<e.max;i++){c.fillStyle=i<e.hp?'#7bd35a':'#3a302a';c.fillRect(px+i*(s/e.max),py-5,s/e.max-2,4)}}
+let boss=null;
+for(const e of G.en){e.rx+=(e.x-e.rx)*lerp;e.ry+=(e.y-e.ry)*lerp;e.fl=Math.max(0,(e.fl||0)-dt);if(e.t==='boss')boss=e;
+ const s=e.t==='boss'?ts*1.25:e.small?sz*.65:sz,o=(ts-s)/2,px=ox+e.rx*ts+o,py=oy+e.ry*ts+o+(e.t==='bat'||e.t==='ghost'||e.t==='imp'?Math.sin(time*6+e.x)*2:0);
+ if(e.t==='boss'){const g=c.createRadialGradient(px+s/2,py+s/2,2,px+s/2,py+s/2,s*.7);g.addColorStop(0,'rgba(255,60,40,.35)');g.addColorStop(1,'rgba(255,60,40,0)');c.fillStyle=g;c.fillRect(px-s*.2,py-s*.2,s*1.4,s*1.4)}
+ if(e.elite){c.fillStyle='rgba(255,200,60,.22)';c.beginPath();c.arc(ox+e.rx*ts+ts/2,oy+e.ry*ts+ts/2,ts*.44,0,6.3);c.fill()}
+ if(e.fl>0)c.filter='brightness(3)';c.globalAlpha=e.t==='ghost'?.78:1;dimg(eSprite(e),px,py,s,s);c.globalAlpha=1;c.filter='none';
+ if(e.max>1&&e.t!=='boss'){for(let i=0;i<e.max;i++){c.fillStyle=i<e.hp?(e.elite?'#ffd04a':'#7bd35a'):'#3a302a';c.fillRect(px+i*(s/e.max),py-5,s/e.max-2,4)}}
  if(e.tel){c.fillStyle='#ff3b2b';c.font='700 '+Math.round(ts*.38)+'px "Pixelify Sans",sans-serif';c.textAlign='right';c.fillText('!',px+s+2,py+ts*.3)}
  if(e.stun){c.fillStyle='#ffd04a';for(let i=0;i<3;i++){const a=time*4+i*2.1;c.fillRect(px+s/2+Math.cos(a)*s*.35-2,py-2+Math.sin(a)*4,4,4)}}
  if(e.rest>0&&!e.tel){c.fillStyle='#b3a28e';c.font='600 '+Math.round(ts*.26)+'px "Pixelify Sans",sans-serif';c.textAlign='right';c.fillText('z',px+s,py+ts*.22)}}
 const h=G.hero;if(h.rx===undefined){h.rx=h.x;h.ry=h.y}h.rx+=(h.x-h.rx)*lerp;h.ry+=(h.y-h.ry)*lerp;
-if(!(G.over&&Math.floor(time*8)%2))fimg(spr('hero',hurtT>.3),hurtT>.3,ox+h.rx*ts+off,oy+h.ry*ts+off,sz,sz);
+if(G.guard){c.strokeStyle='rgba(159,208,255,.9)';c.lineWidth=3;c.beginPath();c.arc(ox+h.rx*ts+ts/2,oy+h.ry*ts+ts/2,ts*.48,0,6.3);c.stroke()}
+if(!(G.over&&Math.floor(time*8)%2)){if(hurtT>.3)c.filter='brightness(3)';dimg(spr('hero'),ox+h.rx*ts+off,oy+h.ry*ts+off,sz,sz);c.filter='none'}
 if(proj){proj.t+=dt*5;const k=Math.min(1,proj.t),px=ox+(proj.x0+(proj.x1-proj.x0)*k)*ts+ts/2,py=oy+(proj.y0+(proj.y1-proj.y0)*k)*ts+ts/2;c.fillStyle='#e8eef2';c.fillRect(px-4,py-4,8,8);if(proj.t>=1)proj=null}
 for(const f of fx){f.t+=dt;const a=Math.max(0,1-f.t/f.max);c.globalAlpha=a*.75;c.fillStyle=f.col;const s=ts*(.4+.6*(f.t/f.max));c.fillRect(ox+f.x*ts+(ts-s)/2,oy+f.y*ts+(ts-s)/2,s,s);c.globalAlpha=1}
 fx=fx.filter(f=>f.t<f.max);
 c.textAlign='center';c.font='700 '+Math.round(ts*.34)+'px "Pixelify Sans",sans-serif';
 for(const t of txt){t.t+=dt;const a=Math.max(0,1-t.t/.9);c.globalAlpha=a;const px=ox+t.x*ts+ts/2,py=oy+t.y*ts+ts*.3-t.t*30;c.fillStyle='#000';c.fillText(t.s,px+1,py+1);c.fillStyle=t.col;c.fillText(t.s,px,py);c.globalAlpha=1}
 txt=txt.filter(t=>t.t<.9);
-if(banner){banner.t+=dt;const a=banner.t<1.2?1:Math.max(0,1-(banner.t-1.2)/.6);c.globalAlpha=a;c.fillStyle='#000000a0';c.fillRect(0,H/2-34,W,68);c.fillStyle='#ffc83d';c.font='700 36px "Pixelify Sans",sans-serif';c.fillText(banner.s,W/2,H/2+12);c.globalAlpha=1;if(banner.t>1.8)banner=null}
+if(boss&&!boss.dead){const bw=C*ts-16,bx=ox+8,by=oy+6;c.fillStyle='#000000b0';c.fillRect(bx-2,by-2,bw+4,22);c.fillStyle='#3a1010';c.fillRect(bx,by+12,bw,7);c.fillStyle='#e0402b';c.fillRect(bx,by+12,bw*Math.max(0,boss.hp/boss.max),7);c.fillStyle='#ffd04a';c.font='700 12px "Pixelify Sans",sans-serif';c.textAlign='left';c.fillText(BOSSES[boss.b].n+'  '+boss.hp+'/'+boss.max,bx+2,by+9)}
+if(banner){banner.t+=dt;const a=banner.t<1.4?1:Math.max(0,1-(banner.t-1.4)/.6);c.globalAlpha=a;c.fillStyle='#000000b0';c.fillRect(0,H/2-44,W,88);c.textAlign='center';c.fillStyle='#ffc83d';c.font='700 36px "Pixelify Sans",sans-serif';c.fillText(banner.s,W/2,H/2+4);c.fillStyle='#f3ead9';c.font='600 17px "Pixelify Sans",sans-serif';c.fillText(banner.sub||'',W/2,H/2+30);c.globalAlpha=1;if(banner.t>2)banner=null}
 c.restore();
 if(hurtT>0){const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.7);g.addColorStop(0,'rgba(255,0,0,0)');g.addColorStop(1,'rgba(255,0,0,'+hurtT+')');c.fillStyle=g;c.fillRect(0,0,W,H)}}
 
@@ -414,11 +617,13 @@ function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;time+=dt;if(
 
 /* ---------- Boot ---------- */
 let resumed=false;
-try{const s=JSON.parse(localStorage.getItem(RK));if(s&&s.hero&&!s.over&&Array.isArray(s.en)){G=s;resumed=true;G.up=Object.assign({...UPDEF},G.up);G.cd=Object.assign({leap:0,bash:0,spin:0,throw:0},G.cd);G.ab=G.ab||{};G.en.forEach(e=>{e.rx=e.x;e.ry=e.y});G.hero.rx=G.hero.x;G.hero.ry=G.hero.y}}catch(e){}
-if(resumed){hud();if(G.pending){modal(upHTML(UPS.filter(u=>G.pending.includes(u.id))),bindUps)}else toast('Welcome back. Your run on floor '+G.f+' continues.')}
+try{const s=JSON.parse(localStorage.getItem(RK));if(s&&s.hero&&!s.over&&Array.isArray(s.en)){G=s;resumed=true;G.up=Object.assign({...UPDEF},G.up);G.en.forEach(e=>{e.rx=e.x;e.ry=e.y;uid=Math.max(uid,(e.id||0)+1)});G.hero.rx=G.hero.x;G.hero.ry=G.hero.y}}catch(e){}
+if(resumed){renderBar();hud();if(G.pending){modal(upHTML(G.pending.map(id=>id==='glory'?GLORY:UPS.find(u=>u.id===id)).filter(Boolean)),bindUps)}else toast('Welcome back. Your run on floor '+G.f+' continues.')}
 else{const first=M.runs===0;newRun();if(first)showHelp()}
 requestAnimationFrame(frame);
+window.__DB={g:()=>G,nf:f=>newFloor(f),act:k=>useAbility(k)};
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 }
+
 </script>
 </body></html>
