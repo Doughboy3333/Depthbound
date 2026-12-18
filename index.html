@@ -57,7 +57,12 @@ img.px{image-rendering:pixelated}img.px[src*="/assets/"]{image-rendering:auto}
 }
 #bar>.ab:first-child{margin-left:auto}#bar>.ab:last-child{margin-right:auto}
 @media (orientation:landscape) and (min-width:900px) and (min-height:600px){html body #bar>.ab{margin:0}}
-</style></head><body>
+</style><script>
+window.__errs=[];function __rep(m){if(/ResizeObserver|Script error/.test(m))return;__errs.push(m);var d=document.getElementById('errbox');if(!d){d=document.createElement('div');d.id='errbox';d.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:99;background:#3a0d0d;color:#fff;border:2px solid #ff5a46;border-radius:10px;padding:10px 12px;font:14px/1.35 system-ui,sans-serif;white-space:pre-wrap';(document.body||document.documentElement).appendChild(d)}d.textContent='Something broke. Screenshot this for Claude:\n'+__errs.slice(-3).join('\n')+'\n'+navigator.userAgent}
+window.addEventListener('error',function(e){__rep((e.message||'error')+' @'+(e.lineno||'?')+':'+(e.colno||'?'))});
+window.addEventListener('unhandledrejection',function(e){__rep('promise: '+(e.reason&&e.reason.message||e.reason))});
+</script>
+</head><body>
 
 <style>
 #hud{display:flex;align-items:center;gap:10px;padding:10px 12px;background:linear-gradient(#221b17,#181310);border-bottom:2px solid var(--line)}
@@ -125,7 +130,7 @@ img.px{image-rendering:pixelated}img.px[src*="/assets/"]{image-rendering:auto}
 
 <script>
 {
-const VERSION='v4.1 · new art, tablets';
+const VERSION='v4.2';
 const $=id=>document.getElementById(id);
 const C=7,R=9,DIRS=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]],ORTH=[[0,-1],[1,0],[0,1],[-1,0]],DIAG=[[-1,-1],[1,-1],[-1,1],[1,1]];
 const rand=n=>Math.floor(Math.random()*n);
@@ -503,8 +508,8 @@ function doBomb(x,y){sfx.boom();shake=.25;G.cd.bomb=G.up.bombCd;proj={x0:G.hero.
 /* ---------- Input ---------- */
 const stage=$('stage'),cv=$('cv'),ctx=cv.getContext('2d');
 let W=300,H=300,ts=40,ox=0,oy=0;
-function resize(){const dpr=Math.min(2,window.devicePixelRatio||1);W=stage.clientWidth;H=stage.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ts=Math.floor(Math.min((W-12)/C,(H-12)/R));ox=Math.floor((W-C*ts)/2);oy=Math.floor((H-R*ts)/2)}
-const ro=new ResizeObserver(resize);ro.observe(stage);resize();
+function resize(){const dpr=Math.min(2,window.devicePixelRatio||1);W=stage.clientWidth;H=stage.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);ts=Math.max(8,Math.floor(Math.min((W-12)/C,(H-12)/R)));ox=Math.floor((W-C*ts)/2);oy=Math.floor((H-R*ts)/2)}
+try{const ro=new ResizeObserver(resize);ro.observe(stage)}catch(e){window.addEventListener('resize',resize)}resize();setTimeout(resize,300);setTimeout(resize,1200);
 cv.addEventListener('pointerdown',ev=>{audioInit();if(!G||G.over||busy||!$('modal').hidden)return;const r=cv.getBoundingClientRect(),x=Math.floor((ev.clientX-r.left-ox)/ts),y=Math.floor((ev.clientY-r.top-oy)/ts);if(!inB(x,y))return;
 const e=enemyAt(x,y),d=cheb({x,y},G.hero);
 if(mode==='leap'){if(leapTargets().some(p=>p.x===x&&p.y===y))act(()=>doLeap(x,y));else{mode=null;hud()}return}
@@ -648,13 +653,15 @@ c.restore();
 if(hurtT>0){const g=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.3,W/2,H/2,Math.max(W,H)*.7);g.addColorStop(0,'rgba(255,0,0,0)');g.addColorStop(1,'rgba(255,0,0,'+hurtT+')');c.fillStyle=g;c.fillRect(0,0,W,H)}}
 
 let last=performance.now();
-function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;time+=dt;if(hurtT>0)hurtT-=dt;if(shake>0)shake-=dt;draw(dt);requestAnimationFrame(frame)}
+let drawErr=false;function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,Math.max(0,(now-last)/1000));last=now;time+=dt;if(hurtT>0)hurtT-=dt;if(shake>0)shake-=dt;try{draw(dt)}catch(e){try{ctx.restore()}catch(_){}if(!drawErr){drawErr=true;__rep('draw: '+e.message)}}}
 
 /* ---------- Boot ---------- */
+try{
 let resumed=false;
 try{const s=JSON.parse(localStorage.getItem(RK));if(s&&s.hero&&!s.over&&Array.isArray(s.en)){G=s;resumed=true;G.up=Object.assign({...UPDEF},G.up);G.en.forEach(e=>{e.rx=e.x;e.ry=e.y;uid=Math.max(uid,(e.id||0)+1)});G.hero.rx=G.hero.x;G.hero.ry=G.hero.y}}catch(e){}
 if(resumed){renderBar();hud();if(G.pending){modal(upHTML(G.pending.map(id=>id==='glory'?GLORY:UPS.find(u=>u.id===id)).filter(Boolean)),bindUps)}else toast('Welcome back. Your run on floor '+G.f+' continues.')}
 else{const first=M.runs===0;newRun();if(first)showHelp()}
+}catch(e){__rep('boot: '+e.message)}
 requestAnimationFrame(frame);
 window.__DB={g:()=>G,nf:f=>newFloor(f),act:k=>useAbility(k)};
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
