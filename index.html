@@ -129,8 +129,8 @@ window.addEventListener('unhandledrejection',function(e){__rep('promise: '+(e.re
 <div id="modal" hidden><div class="mbox" id="mbox"></div></div>
 
 <script>
-{
-const VERSION='v4.2';
+(function(){
+const VERSION='v4.3';
 const $=id=>document.getElementById(id);
 const C=7,R=9,DIRS=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]],ORTH=[[0,-1],[1,0],[0,1],[-1,0]],DIAG=[[-1,-1],[1,-1],[-1,1],[1,1]];
 const rand=n=>Math.floor(Math.random()*n);
@@ -665,7 +665,6 @@ else{const first=M.runs===0;newRun();if(first)showHelp()}
 requestAnimationFrame(frame);
 window.__DB={g:()=>G,nf:f=>newFloor(f),act:k=>useAbility(k)};
 try{if('serviceWorker' in navigator&&location.protocol==='https:'&&!/claude/.test(location.hostname))navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
-}
-
+})();
 </script>
 </body></html>
